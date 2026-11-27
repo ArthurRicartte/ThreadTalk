@@ -1,0 +1,118 @@
+====================================================================
+
+                  THREADTALK - GUIA RÁPIDO DE USO
+
+====================================================================
+
+obs: é bom utilizarem versões da jdk 21 para cima (recomendo a jdk 21.0.7 para padronizar)
+
+
+1. COMO EXECUTAR O PROJETO
+
+--------------------------
+
+Passo 1: Inicie primeiro o servidor executando a classe:
+
+   -> servidor.Servidor (método main)
+
+
+
+Passo 2: Inicie o cliente executando a classe:
+
+   -> cliente.ProtocolClient (método main)
+
+   Uma janela gráfica ("ThreadTalk - Conexão") será aberta solicitando:
+
+   - IP do Servidor (padrão: localhost)
+
+   - Porta (padrão: 4444)
+
+   - Nickname (único, sem espaços, sem '@' e diferente de '/list')
+
+
+
+
+
+2. TESTANDO COM VÁRIOS CLIENTES AO MESMO TEMPO (MÚLTIPLAS INSTÂNCIAS)
+
+---------------------------------------------------------------------
+
+Para simular vários usuários conversando simultaneamente na mesma máquina,
+
+cada execução (Run) do ProtocolClient precisa abrir uma instância separada.
+
+
+
+- No IntelliJ IDEA (como configurar):
+
+  1. No canto superior direito, clique no menu ao lado do botão Play
+
+     (onde está escrito "ProtocolClient") e selecione "Edit Configurations...".
+
+  2. Clique em "Modify options" (ou pressione Alt + M).
+
+  3. Marque a opção "Allow multiple instances".
+
+  4. Clique em "Apply" e depois em "OK".
+
+  * Agora, cada vez que você clicar no Play para rodar o ProtocolClient,
+
+    uma nova janela de conexão e uma nova aba de terminal serão criadas.
+
+
+
+- Em outras IDEs (Eclipse, VS Code, NetBeans):
+
+  * Por padrão, essas IDEs já permitem rodar o main várias vezes em paralelo,
+
+    criando uma nova aba no painel Console/Terminal para cada janela aberta.
+
+  * Para alternar entre os usuários, basta clicar na aba do console
+
+    correspondente ao cliente desejado antes de digitar.
+
+
+
+
+
+3. COMANDOS DISPONÍVEIS NO CHAT (TERMINAL)
+
+------------------------------------------
+
+Após conectar pela janela inicial, digite os comandos abaixo no console:
+
+
+
+* Listar usuários online:
+
+  /list
+
+  Exemplo: exibe todos os nicknames conectados no momento.
+
+
+
+* Enviar mensagem privada (DM) para um usuário:
+
+  @nickname mensagem
+
+  Exemplo: @joao Olá, tudo certo por aí?
+
+
+* Sair do chat e encerrar a conexão:
+
+  /q
+
+
+4. OBSERVAÇÕES IMPORTANTES
+
+--------------------------
+
+- Os nicknames diferenciam letras maiúsculas e minúsculas (@Arthur != @arthur).
+
+- Não é possível entrar com um nickname que já esteja conectado no servidor.
+
+- Para testar em computadores diferentes na mesma rede Wi-Fi/cabo, troque
+
+  "localhost" pelo endereço IPv4 da máquina onde o Servidor está rodando.
+
+====================================================================
