@@ -68,7 +68,17 @@ public class ClientHandler implements Runnable {
 
                 //Lista todos os clientes conectados
                 if (fromClient.equalsIgnoreCase("/list")) {
-                    out.writeUTF("[Online] Usuários conectados: " + clientesOnline.keySet());
+                    StringBuilder lista = new StringBuilder("[Online] Usuários conectados (" + clientesOnline.size() + "):");
+
+                    for (String nick : clientesOnline.keySet()) {
+                        if (nick.equals(this.nickname)) {
+                            lista.append("\n  - @").append(nick).append(" (você)");
+                        } else {
+                            lista.append("\n  - @").append(nick);
+                        }
+                    }
+
+                    out.writeUTF(lista.toString());
                     out.flush();
                     continue;
                 }
