@@ -18,10 +18,10 @@ Sistema concorrente e distribuído para troca de mensagens entre usuários.
 
 | Estágio | Tarefa / Descrição | Responsável | Status | Commits / Notas |
 | :--- | :--- | :---: | :---: | :--- |
-| **1.1** | **Infraestrutura do Servidor:** Criar a aplicação do servidor para escutar conexões em uma porta padrão, aceitar novas conexões em loop e gerenciar cada cliente de forma independente. | `@integrante` | 🔴 A Fazer | - |
-| **1.2** | **Conexão do Cliente:** Criar a aplicação cliente para conectar ao servidor, configurar envio/recebimento de mensagens e tratar erros de conexão, quedas de rede e encerramento limpo. | `@integrante` | 🔴 A Fazer | - |
-| **1.3** | **Concorrência no Cliente:** Criar tarefa dedicada para escutar mensagens do servidor continuamente sem travar o terminal e outra para ler a digitação do usuário. *(Entregável: CLI funcional e responsiva).* | `@integrante` | 🔴 A Fazer | - |
-| **1.4** | **Mensagens Privadas & Tela Inicial:** Mapear clientes conectados por nickname no servidor, definir protocolo de DM (`@usuario mensagem`) e criar tela inicial da GUI (IP, porta e nickname). | `@integrante` | 🔴 A Fazer | - |
+| **1.1** | **Infraestrutura do Servidor:** Criar a aplicação do servidor para escutar conexões em uma porta padrão, aceitar novas conexões em loop e gerenciar cada cliente de forma independente. | `Arthur` | 🟢 Concluído | - |
+| **1.2** | **Conexão do Cliente:** Criar a aplicação cliente para conectar ao servidor, configurar envio/recebimento de mensagens e tratar erros de conexão, quedas de rede e encerramento limpo. | `Arthur` | 🟢 Concluído | - |
+| **1.3** | **Concorrência no Cliente:** Criar tarefa dedicada para escutar mensagens do servidor continuamente sem travar o terminal e outra para ler a digitação do usuário. *(Entregável: CLI funcional e responsiva).* | `Arthur` | 🟢 Concluído | - |
+| **1.4** | **Mensagens Privadas & Tela Inicial:** Mapear clientes conectados por nickname no servidor, definir protocolo de DM (`@usuario mensagem`) e criar tela inicial da GUI (IP, porta e nickname). | `Arthur` | 🟢 Concluído | - |
 
 ---
 
