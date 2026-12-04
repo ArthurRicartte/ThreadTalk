@@ -27,7 +27,7 @@ Passo 2: Inicie o cliente executando a classe:
 
    - Porta (padrão: 4444)
 
-   - Nickname (único, sem espaços, sem '@' e diferente de '/list')
+   - Nickname (único, sem espaços e sem começar com '@', '#' ou '/')
 
 
 
@@ -98,6 +98,23 @@ Após conectar pela janela inicial, digite os comandos abaixo no console:
   Exemplo: @joao Olá, tudo certo por aí?
 
 
+* Ver todos os comandos:
+
+  /help
+
+
+* Grupos:
+
+  /criar nome        cria um grupo e já entra nele
+  /entrar nome       entra em um grupo existente
+  /sairgrupo nome    sai de um grupo (grupo vazio é apagado)
+  /membros nome      lista os membros de um grupo
+  /grupos            lista os grupos existentes
+  #nome mensagem     envia mensagem para todos os membros do grupo
+
+  Exemplo: /criar pcd   e depois   #pcd bom dia, turma!
+
+
 * Sair do chat e encerrar a conexão:
 
   /q
@@ -122,13 +139,34 @@ Com o servidor rodando, execute a classe:
 
 
 
-5. OBSERVAÇÕES IMPORTANTES
+5. TESTE DE CARGA
+
+-----------------
+
+Com o servidor rodando, execute a classe:
+
+   -> teste.TesteCarga (método main)
+
+   Argumentos opcionais: [clientes] [mensagensPorCliente] [host] [porta]
+   (padrão: 200 20 localhost 4444). Exemplo: 1000 5
+
+   N clientes entram no mesmo grupo e mandam mensagens ao mesmo tempo. No fim
+   aparece o tempo, quantas mensagens foram entregues por segundo e se alguma
+   se perdeu ("RESULTADO: OK" ou "RESULTADO: FALHOU").
+
+
+
+
+
+6. OBSERVAÇÕES IMPORTANTES
 
 --------------------------
 
 - Os nicknames diferenciam letras maiúsculas e minúsculas (@Arthur != @arthur).
 
 - Não é possível entrar com um nickname que já esteja conectado no servidor.
+
+- O nickname não pode ter espaços nem começar com '@', '#' ou '/'.
 
 - Para testar em computadores diferentes na mesma rede Wi-Fi/cabo, troque
 
