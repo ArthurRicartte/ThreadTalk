@@ -83,6 +83,8 @@ public class ClientHandler implements Runnable {
                     continue;
                 }
 
+                // Grupos: comandos (/criar, /entrar...) e mensagens (#grupo texto)
+                if (ComandosGrupo.tratar(fromClient, nickname, out)) continue;
                 // Formato de mensagem privada: @usuario texto da mensagem
                 if (fromClient.startsWith("@")) {
                     int espacoIndex = fromClient.indexOf(' ');
@@ -114,6 +116,7 @@ public class ClientHandler implements Runnable {
         } finally {
             // Remove o usuário do mapa ao sair para liberar o nickname
             if (nickname != null) {
+                GerenciadorGrupos.removerUsuario(nickname);   // <- antes da linha abaixo
                 clientesOnline.remove(nickname);
                 System.out.println("[-] @" + nickname + " saiu.");
             }
