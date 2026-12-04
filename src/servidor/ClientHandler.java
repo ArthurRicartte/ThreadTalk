@@ -6,12 +6,13 @@ import java.util.concurrent.ConcurrentHashMap;
 
 //ClienteHandler: responsável por intermediar os clientes: é ativado após o socket de conexão "achar um cliente"
 public class ClientHandler implements Runnable {
-    // Mapa thread-safe compartilhado entre todas as Virtual Threads: Nickname -> Fluxo de saída
-    private static final ConcurrentHashMap<String, DataOutputStream> clientesOnline = new ConcurrentHashMap<>();
+    // Mapa thread-safe compartilhado entre todas as Virtual Threads: Nickname -> Fila de saída do cliente
+    private static final ConcurrentHashMap<String, FilaSaida> clientesOnline = new ConcurrentHashMap<>();
 
-    //Nick do usuário + seu pacote out (utilizado para enviar mensagens)
+    //Nick do usuário + sua fila de saída (tudo que for enviado a ele passa por ela, ver FilaSaida)
     private final Socket socket;
     private String nickname;
+    private FilaSaida fila;
 
     //Construtor da classe:
     public ClientHandler(Socket socket) {
@@ -24,12 +25,14 @@ public class ClientHandler implements Runnable {
         String clientAddress = socket.getInetAddress().getHostAddress() + ":" + socket.getPort();
         System.out.println("[+] Cliente conectado: " + clientAddress);
 
-        //Criando os pacotes de entrada e saída para o servidor:
-        try (
-                DataInputStream in = new DataInputStream(socket.getInputStream());
-                DataOutputStream out = new DataOutputStream(socket.getOutputStream())
-        ) {
-            // Handshake de identificação (registro único do nickname)
+        //Criando os pacotes de entrada e saída para o servidor (são fechados junto com o socket, no finally):
+        try {
+            DataInputStream in = new DataInputStream(socket.getInputStream());
+            DataOutputStream out = new DataOutputStream(socket.getOutputStream());
+
+            // Handshake de identificação (registro único do nickname).
+            // Aqui ainda só esta thread conhece o 'out', então pode escrever direto nele.
+            // Depois do registro, quem escreve no socket é só a thread escritora da FilaSaida.
             while (true) {
                 out.writeUTF("NICK_REQ: Digite seu nickname:");
                 out.flush();
@@ -43,11 +46,15 @@ public class ClientHandler implements Runnable {
                     continue;
                 }
 
+                // As boas-vindas entram na fila ANTES do registro: assim chegam antes de qualquer DM que outro usuário mande
+                FilaSaida novaFila = new FilaSaida(socket, out);
+                novaFila.enviar("[Servidor] Bem-vindo, " + tentativaNick + "! Use '/help' para ver todos os comandos possiveis.");
+
                 // putIfAbsent garante atomicidade caso dois clientes tentem o mesmo nick ao mesmo tempo (insere e verifica se deu certo)
-                if (clientesOnline.putIfAbsent(tentativaNick, out) == null) {
+                if (clientesOnline.putIfAbsent(tentativaNick, novaFila) == null) {
                     this.nickname = tentativaNick;
-                    // A partir do putIfAbsent outras threads já podem escrever neste 'out', então usamos o envio sincronizado
-                    GerenciadorGrupos.enviar(out, "[Servidor] Bem-vindo, " + nickname + "! Use '/help' para ver todos os comandos possiveis.");
+                    this.fila = novaFila;
+                    fila.iniciar(); // começa a thread escritora deste cliente
                     System.out.println("[*] " + clientAddress + " registrado como @" + nickname);
                     break;
                 } else {
@@ -62,7 +69,7 @@ public class ClientHandler implements Runnable {
 
                 //Caso o cliente queira sair:
                 if (fromClient.equalsIgnoreCase("/q")) {
-                    GerenciadorGrupos.enviar(out, "[Servidor] Desconectado.");
+                    fila.enviar("[Servidor] Desconectado.");
                     break;
                 }
 
@@ -78,37 +85,37 @@ public class ClientHandler implements Runnable {
                         }
                     }
 
-                    GerenciadorGrupos.enviar(out, lista.toString());
+                    fila.enviar(lista.toString());
                     continue;
                 }
 
                 //Mostra todos os comandos disponíveis
                 if (fromClient.equalsIgnoreCase("/help")) {
                     String ajuda = "[Ajuda] Comandos disponíveis:"
-                            + "\n  /help                 - mostra esta lista"
-                            + "\n  /list                 - lista os usuários online"
-                            + "\n  @usuario <mensagem>     - envia mensagem privada (DM)"
-                            + "\n  #grupo <mensagem>       - envia mensagem para um grupo"
-                            + "\n  /criar <nome>           - cria um grupo e entra nele"
-                            + "\n  /entrar <nome>          - entra em um grupo existente"
-                            + "\n  /sairgrupo <nome>       - sai de um grupo"
-                            + "\n  /membros <nome>         - lista os membros de um grupo"
-                            + "\n  /grupos               - lista os grupos existentes"
-                            + "\n  /q                    - sai do chat";
+                            + "\n  /help                - mostra esta lista"
+                            + "\n  /list                - lista os usuários online"
+                            + "\n  @usuario <mensagem>  - envia mensagem privada (DM)"
+                            + "\n  #grupo <mensagem>    - envia mensagem para um grupo"
+                            + "\n  /criar <nome>        - cria um grupo e entra nele"
+                            + "\n  /entrar <nome>       - entra em um grupo existente"
+                            + "\n  /sairgrupo <nome>    - sai de um grupo"
+                            + "\n  /membros <nome>      - lista os membros de um grupo"
+                            + "\n  /grupos              - lista os grupos existentes"
+                            + "\n  /q                   - sai do chat";
 
-                    GerenciadorGrupos.enviar(out, ajuda);
+                    fila.enviar(ajuda);
                     continue;
                 }
 
                 // Grupos: comandos (/criar, /entrar...) e mensagens (#grupo texto)
-                if (ComandosGrupo.tratar(fromClient, nickname, out)) continue;
+                if (ComandosGrupo.tratar(fromClient, nickname, fila)) continue;
                 // Formato de mensagem privada: @usuario texto da mensagem
                 if (fromClient.startsWith("@")) {
                     int espacoIndex = fromClient.indexOf(' ');
 
                     //Verificando se o cliente digitiou uma mensagem vazia: @ ou "@ "
                     if (espacoIndex == -1 || espacoIndex == 1) {
-                        GerenciadorGrupos.enviar(out, "[Servidor] Formato inválido. Use: @usuario sua mensagem");
+                        fila.enviar("[Servidor] Formato inválido. Use: @usuario sua mensagem");
                         continue;
                     }
 
@@ -117,9 +124,9 @@ public class ClientHandler implements Runnable {
                     String conteudo = fromClient.substring(espacoIndex + 1);
 
                     //Enviando mensagem:
-                    enviarMensagemPrivada(destinatario, conteudo, out);
+                    enviarMensagemPrivada(destinatario, conteudo);
                 } else {
-                    GerenciadorGrupos.enviar(out, "[Servidor] Comando desconhecido. Use /help para ver os comandos.");
+                    fila.enviar("[Servidor] Comando desconhecido. Use /help para ver os comandos.");
                 }
             }
 
@@ -129,37 +136,40 @@ public class ClientHandler implements Runnable {
         } catch (IOException e) {
             System.err.println("[Erro] Falha na comunicação: " + e.getMessage());
         } finally {
-            // Remove o usuário do mapa ao sair para liberar o nickname
+            // Remove o usuário dos mapas ao sair para liberar o nickname (ninguém mais coloca mensagens na fila dele)
             if (nickname != null) {
                 GerenciadorGrupos.removerUsuario(nickname);   // <- antes da linha abaixo
                 clientesOnline.remove(nickname);
                 System.out.println("[-] @" + nickname + " saiu.");
             }
-            try {
-                socket.close();
-            } catch (IOException e) {
-                e.printStackTrace();
+            if (fila != null) {
+                fila.encerrar(); // entrega o que ainda está na fila (ex.: "Desconectado.") e fecha o socket
+            } else {
+                try {
+                    socket.close();
+                } catch (IOException e) {
+                    e.printStackTrace();
+                }
             }
         }
     }
 
-    // Toda escrita em um 'out' passa por GerenciadorGrupos.enviar, que faz synchronized(out):
-    // como a thread dona e as threads de outros usuários usam o MESMO lock, as mensagens não se misturam.
-    private void enviarMensagemPrivada(String destinatario, String conteudo, DataOutputStream remetenteOut) {
-        DataOutputStream destinoOut = clientesOnline.get(destinatario);
+    // A mensagem vai para a fila do destinatário: esta thread não espera a rede dele
+    private void enviarMensagemPrivada(String destinatario, String conteudo) {
+        FilaSaida destino = clientesOnline.get(destinatario);
 
-        if (destinoOut == null) {
-            GerenciadorGrupos.enviar(remetenteOut, "[Servidor] Usuário '@" + destinatario + "' não encontrado ou offline.");
+        if (destino == null) {
+            fila.enviar("[Servidor] Usuário '@" + destinatario + "' não encontrado ou offline.");
             return;
         }
 
-        //Caso receba mensagem (se o destinatário caiu, o envio falha mas o remetente continua conectado)
-        if (!GerenciadorGrupos.enviar(destinoOut, "[DM de @" + this.nickname + "]: " + conteudo)) {
-            GerenciadorGrupos.enviar(remetenteOut, "[Servidor] Não foi possível entregar a mensagem para '@" + destinatario + "'.");
+        //Caso receba mensagem (se o destinatário caiu ou parou de ler, o remetente só recebe um aviso)
+        if (!destino.enviar("[DM de @" + this.nickname + "]: " + conteudo)) {
+            fila.enviar("[Servidor] Não foi possível entregar a mensagem para '@" + destinatario + "'.");
             return;
         }
 
         //Caso envie mensagem
-        GerenciadorGrupos.enviar(remetenteOut, "[Para @" + destinatario + "]: " + conteudo);
+        fila.enviar("[Para @" + destinatario + "]: " + conteudo);
     }
 }

@@ -1,17 +1,15 @@
 package servidor;
 
-import java.io.DataOutputStream;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 // Guarda os grupos e aplica as regras (criar, entrar, sair, listar, enviar mensagem).
-// Não depende do ClientHandler: mantém seu próprio mapa nickname -> fluxo de saída.
+// Não depende do ClientHandler: mantém seu próprio mapa nickname -> fila de saída.
 public final class GerenciadorGrupos {
 
     private static final ConcurrentHashMap<String, Grupo> grupos = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<String, DataOutputStream> saidas = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, FilaSaida> saidas = new ConcurrentHashMap<>();
 
     // Protege as operações que alteram a estrutura dos grupos (criar/entrar/sair/remover)
     private static final Object LOCK = new Object();
@@ -21,28 +19,16 @@ public final class GerenciadorGrupos {
 
     // ---------- Envio ----------
 
-    // Escrita sincronizada no stream (o ClientHandler também sincroniza no mesmo objeto ao enviar DMs)
-    static boolean enviar(DataOutputStream destino, String msg) {
-        try {
-            synchronized (destino) {
-                destino.writeUTF(msg);
-                destino.flush();
-            }
-            return true;
-        } catch (IOException e) {
-            return false;
-        }
+    public static void registrarSaida(String nick, FilaSaida fila) {
+        saidas.put(nick, fila);
     }
 
-    public static void registrarSaida(String nick, DataOutputStream out) {
-        saidas.put(nick, out);
-    }
-
+    // Coloca a mensagem na fila de cada membro: rápido e sem I/O, então um membro lento não atrasa os outros
     private static void enviarPara(List<String> nicks, String msg, String excluir) {
         for (String nick : nicks) {
             if (nick.equals(excluir)) continue;
-            DataOutputStream destino = saidas.get(nick);
-            if (destino != null) enviar(destino, msg);
+            FilaSaida destino = saidas.get(nick);
+            if (destino != null) destino.enviar(msg);
         }
     }
 
