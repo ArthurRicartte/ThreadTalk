@@ -45,7 +45,7 @@ public class ClientHandler implements Runnable {
                 // putIfAbsent garante atomicidade caso dois clientes tentem o mesmo nick ao mesmo tempo (insere e verifica se deu certo)
                 if (clientesOnline.putIfAbsent(tentativaNick, out) == null) {
                     this.nickname = tentativaNick;
-                    out.writeUTF("[Servidor] Bem-vindo, " + nickname + "! Use '@usuario mensagem' para enviar DM ou '/list' para ver quem está online.");
+                    out.writeUTF("[Servidor] Bem-vindo, " + nickname + "! Use '/help' para ver todos os comandos possiveis.");
                     out.flush();
                     System.out.println("[*] " + clientAddress + " registrado como @" + nickname);
                     break;
@@ -79,6 +79,25 @@ public class ClientHandler implements Runnable {
                     }
 
                     out.writeUTF(lista.toString());
+                    out.flush();
+                    continue;
+                }
+
+                //Mostra todos os comandos disponíveis
+                if (fromClient.equalsIgnoreCase("/help")) {
+                    String ajuda = "[Ajuda] Comandos disponíveis:"
+                            + "\n  /help                 - mostra esta lista"
+                            + "\n  /list                 - lista os usuários online"
+                            + "\n  @usuario <mensagem>     - envia mensagem privada (DM)"
+                            + "\n  #grupo <mensagem>       - envia mensagem para um grupo"
+                            + "\n  /criar <nome>           - cria um grupo e entra nele"
+                            + "\n  /entrar <nome>          - entra em um grupo existente"
+                            + "\n  /sairgrupo <nome>       - sai de um grupo"
+                            + "\n  /membros <nome>         - lista os membros de um grupo"
+                            + "\n  /grupos               - lista os grupos existentes"
+                            + "\n  /q                    - sai do chat";
+
+                    out.writeUTF(ajuda);
                     out.flush();
                     continue;
                 }
