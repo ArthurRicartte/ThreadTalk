@@ -103,7 +103,26 @@ Após conectar pela janela inicial, digite os comandos abaixo no console:
   /q
 
 
-4. OBSERVAÇÕES IMPORTANTES
+4. INTERFACE WEB (OPCIONAL)
+
+--------------------------
+
+Com o servidor rodando, execute a classe:
+
+   -> cliente.ClienteWeb (método main)
+
+   e abra no navegador:  http://localhost:8080
+
+   - Cada aba do navegador é um usuário diferente.
+
+   - O Tailwind CSS vem de um CDN, então a página precisa de internet para
+     aparecer com o estilo.
+
+
+
+
+
+5. OBSERVAÇÕES IMPORTANTES
 
 --------------------------
 
