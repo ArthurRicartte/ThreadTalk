@@ -36,8 +36,9 @@ public class ClientHandler implements Runnable {
 
                 //Verifica se o nick do cliente é valido:
                 String tentativaNick = in.readUTF().trim();
-                if (tentativaNick.isEmpty() || tentativaNick.contains(" ") || tentativaNick.startsWith("@") || tentativaNick.equalsIgnoreCase("/list")) {
-                    out.writeUTF("[Servidor] Nickname inválido (sem espaços, '@' e não pode ser /list). Tente novamente.");
+                if (tentativaNick.isEmpty() || tentativaNick.contains(" ") || tentativaNick.startsWith("@")
+                        || tentativaNick.startsWith("#") || tentativaNick.startsWith("/")) {
+                    out.writeUTF("[Servidor] Nickname inválido (sem espaços e sem começar com '@', '#' ou '/'). Tente novamente.");
                     out.flush();
                     continue;
                 }
@@ -45,8 +46,8 @@ public class ClientHandler implements Runnable {
                 // putIfAbsent garante atomicidade caso dois clientes tentem o mesmo nick ao mesmo tempo (insere e verifica se deu certo)
                 if (clientesOnline.putIfAbsent(tentativaNick, out) == null) {
                     this.nickname = tentativaNick;
-                    out.writeUTF("[Servidor] Bem-vindo, " + nickname + "! Use '/help' para ver todos os comandos possiveis.");
-                    out.flush();
+                    // A partir do putIfAbsent outras threads já podem escrever neste 'out', então usamos o envio sincronizado
+                    GerenciadorGrupos.enviar(out, "[Servidor] Bem-vindo, " + nickname + "! Use '/help' para ver todos os comandos possiveis.");
                     System.out.println("[*] " + clientAddress + " registrado como @" + nickname);
                     break;
                 } else {
@@ -61,8 +62,7 @@ public class ClientHandler implements Runnable {
 
                 //Caso o cliente queira sair:
                 if (fromClient.equalsIgnoreCase("/q")) {
-                    out.writeUTF("[Servidor] Desconectado.");
-                    out.flush();
+                    GerenciadorGrupos.enviar(out, "[Servidor] Desconectado.");
                     break;
                 }
 
@@ -78,8 +78,7 @@ public class ClientHandler implements Runnable {
                         }
                     }
 
-                    out.writeUTF(lista.toString());
-                    out.flush();
+                    GerenciadorGrupos.enviar(out, lista.toString());
                     continue;
                 }
 
@@ -97,8 +96,7 @@ public class ClientHandler implements Runnable {
                             + "\n  /grupos               - lista os grupos existentes"
                             + "\n  /q                    - sai do chat";
 
-                    out.writeUTF(ajuda);
-                    out.flush();
+                    GerenciadorGrupos.enviar(out, ajuda);
                     continue;
                 }
 
@@ -110,8 +108,7 @@ public class ClientHandler implements Runnable {
 
                     //Verificando se o cliente digitiou uma mensagem vazia: @ ou "@ "
                     if (espacoIndex == -1 || espacoIndex == 1) {
-                        out.writeUTF("[Servidor] Formato inválido. Use: @usuario sua mensagem");
-                        out.flush();
+                        GerenciadorGrupos.enviar(out, "[Servidor] Formato inválido. Use: @usuario sua mensagem");
                         continue;
                     }
 
@@ -122,8 +119,7 @@ public class ClientHandler implements Runnable {
                     //Enviando mensagem:
                     enviarMensagemPrivada(destinatario, conteudo, out);
                 } else {
-                    out.writeUTF("[Servidor] Na Fase 1, envie mensagens diretas usando: @usuario mensagem");
-                    out.flush();
+                    GerenciadorGrupos.enviar(out, "[Servidor] Comando desconhecido. Use /help para ver os comandos.");
                 }
             }
 
@@ -147,25 +143,23 @@ public class ClientHandler implements Runnable {
         }
     }
 
-    private void enviarMensagemPrivada(String destinatario, String conteudo, DataOutputStream remetenteOut) throws IOException {
+    // Toda escrita em um 'out' passa por GerenciadorGrupos.enviar, que faz synchronized(out):
+    // como a thread dona e as threads de outros usuários usam o MESMO lock, as mensagens não se misturam.
+    private void enviarMensagemPrivada(String destinatario, String conteudo, DataOutputStream remetenteOut) {
         DataOutputStream destinoOut = clientesOnline.get(destinatario);
 
         if (destinoOut == null) {
-            remetenteOut.writeUTF("[Servidor] Usuário '@" + destinatario + "' não encontrado ou offline.");
-            remetenteOut.flush();
+            GerenciadorGrupos.enviar(remetenteOut, "[Servidor] Usuário '@" + destinatario + "' não encontrado ou offline.");
             return;
         }
 
-        // Sincroniza apenas na escrita do stream do destinatário para evitar mistura de bytes
-
-        //Caso receba mensagem
-        synchronized (destinoOut) {
-            destinoOut.writeUTF("[DM de @" + this.nickname + "]: " + conteudo);
-            destinoOut.flush();
+        //Caso receba mensagem (se o destinatário caiu, o envio falha mas o remetente continua conectado)
+        if (!GerenciadorGrupos.enviar(destinoOut, "[DM de @" + this.nickname + "]: " + conteudo)) {
+            GerenciadorGrupos.enviar(remetenteOut, "[Servidor] Não foi possível entregar a mensagem para '@" + destinatario + "'.");
+            return;
         }
 
         //Caso envie mensagem
-        remetenteOut.writeUTF("[Para @" + destinatario + "]: " + conteudo);
-        remetenteOut.flush();
+        GerenciadorGrupos.enviar(remetenteOut, "[Para @" + destinatario + "]: " + conteudo);
     }
 }
