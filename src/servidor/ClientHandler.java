@@ -14,6 +14,11 @@ public class ClientHandler implements Runnable {
     private String nickname;
     private FilaSaida fila;
 
+    // Fila de saída de um usuário online (ou null)
+    public static FilaSaida filaDe(String nick) {
+        return clientesOnline.get(nick);
+    }
+
     //Construtor da classe:
     public ClientHandler(Socket socket) {
         this.socket = socket;
@@ -99,6 +104,7 @@ public class ClientHandler implements Runnable {
                             + "\n  /sairgrupo <nome>    - sai de um grupo"
                             + "\n  /membros <nome>      - lista os membros de um grupo"
                             + "\n  /grupos              - lista os grupos existentes"
+                            + "\n  /enviarimg <#grupo|@usuario> <arquivo> - envia uma imagem PNG/JPEG (terminal)"
                             + "\n  /q                   - sai do chat";
 
                     fila.enviar(ajuda);
@@ -107,6 +113,8 @@ public class ClientHandler implements Runnable {
 
                 // Grupos: comandos (/criar, /entrar...) e mensagens (#grupo texto)
                 if (ComandosGrupo.tratar(fromClient, nickname, fila)) continue;
+                // Imagens: partes que chegam em Base64 (/img e /parte)
+                if (ComandosArquivo.tratar(fromClient, nickname, fila)) continue;
                 // Formato de mensagem privada: @usuario texto da mensagem
                 if (fromClient.startsWith("@")) {
                     int espacoIndex = fromClient.indexOf(' ');

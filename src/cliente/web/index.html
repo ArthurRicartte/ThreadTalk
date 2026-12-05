@@ -78,6 +78,8 @@
       <div id="mensagens" class="flex-1 overflow-y-auto px-4 py-3 space-y-1"></div>
 
       <form id="formMensagem" class="flex border-t border-neutral-900">
+        <button type="button" id="btnImagem" class="px-4 border-r border-neutral-900 hover:bg-neutral-100">Imagem</button>
+        <input type="file" id="arquivoImagem" accept="image/png,image/jpeg" class="hidden">
         <input id="campoMensagem" autocomplete="off" maxlength="2000" class="flex-1 px-4 py-3 outline-none">
         <button class="px-6 border-l border-neutral-900 hover:bg-neutral-100">Enviar</button>
       </form>
@@ -206,7 +208,9 @@ function abrir(chave) {
 // ---------- Mensagens que chegam do servidor ----------
 function receber(msg) {
   let m;
-  if ((m = msg.match(/^\[DM de @(\S+)\]: ([\s\S]*)$/))) {
+  if ((m = msg.match(/^\[IMAGEM\] (\S+) (\S+) (\d+)$/))) {
+    adicionar(m[1], { de: m[2], imagem: '/arquivo?n=' + m[3] });
+  } else if ((m = msg.match(/^\[DM de @(\S+)\]: ([\s\S]*)$/))) {
     adicionar('@' + m[1], { de: m[1], texto: m[2] });
   } else if ((m = msg.match(/^\[Para @(\S+)\]: ([\s\S]*)$/))) {
     adicionar('@' + m[1], { de: meuNick, texto: m[2] });
@@ -275,6 +279,20 @@ $('formGrupo').addEventListener('submit', (e) => {
 });
 
 $('btnSair').addEventListener('click', () => enviar('/q'));
+
+// Imagem: o ClienteWeb divide em partes e envia em segundo plano; aqui ela já aparece na hora
+$('btnImagem').addEventListener('click', () => $('arquivoImagem').click());
+$('arquivoImagem').addEventListener('change', async (e) => {
+  const arquivo = e.target.files[0];
+  e.target.value = '';
+  if (!arquivo || atual === 'servidor') return;
+  const destino = atual;
+  const url = '/imagem?id=' + sessao + '&destino=' + encodeURIComponent(destino) + '&nome=' + encodeURIComponent(arquivo.name);
+  const r = await fetch(url, { method: 'POST', body: arquivo });
+  if (r.ok) adicionar(destino, { de: meuNick, imagem: URL.createObjectURL(arquivo) });
+  else adicionar(destino, { sistema: true, texto: await r.text() });
+  renderizar();
+});
 
 // ---------- Tela ----------
 function itemLista(rotulo, chave, opcoes = {}) {
@@ -347,6 +365,7 @@ function renderizarConversa() {
     $('campoMensagem').placeholder = 'Mensagem para ' + atual;
   }
   $('infoConversa').textContent = info;
+  $('btnImagem').classList.toggle('hidden', atual === 'servidor');
   $('acoesConversa').replaceChildren(...acoes);
 
   // Desce até a última mensagem
@@ -362,7 +381,21 @@ function renderizarConversa() {
       linha.append(el('span', 'col-span-2 text-neutral-500 whitespace-pre-wrap break-words' + mono, msg.texto));
     } else {
       linha.append(el('span', 'font-semibold truncate', msg.de));
-      linha.append(el('span', 'whitespace-pre-wrap break-words', msg.texto));
+      if (msg.imagem) {
+        // Miniatura: clique abre a imagem inteira numa aba nova
+        const link = el('a');
+        link.href = msg.imagem;
+        link.target = '_blank';
+        const img = el('img', 'max-h-60 max-w-xs border border-neutral-300');
+        img.src = msg.imagem;
+        img.addEventListener('load', () => { if (noFim) lista.scrollTop = lista.scrollHeight; });
+        link.append(img);
+        const caixa = el('span');
+        caixa.append(link);
+        linha.append(caixa);
+      } else {
+        linha.append(el('span', 'whitespace-pre-wrap break-words', msg.texto));
+      }
     }
     return linha;
   }));

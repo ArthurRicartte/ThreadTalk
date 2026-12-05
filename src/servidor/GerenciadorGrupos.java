@@ -120,6 +120,15 @@ public final class GerenciadorGrupos {
         return null;
     }
 
+    // Repassa uma mensagem pronta para os outros membros (usado no envio de imagens)
+    public static String repassar(String nick, String nome, String msg) {
+        Grupo g = grupos.get(nome);
+        if (g == null) return "[Servidor] Grupo '#" + nome + "' não existe.";
+        if (!g.contem(nick)) return "[Servidor] Você não é membro de '#" + nome + "'.";
+        enviarPara(g.listarMembros(), msg, nick);
+        return null;
+    }
+
     // Deve ser chamado quando o usuário desconecta
     public static void removerUsuario(String nick) {
         List<String> gruposParaAvisar = new ArrayList<>();

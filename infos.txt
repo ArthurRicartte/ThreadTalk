@@ -115,6 +115,15 @@ Após conectar pela janela inicial, digite os comandos abaixo no console:
   Exemplo: /criar pcd   e depois   #pcd bom dia, turma!
 
 
+* Enviar imagem (PNG ou JPEG, até 10 MB):
+
+  /enviarimg #grupo caminho/da/imagem.png
+  /enviarimg @usuario caminho/da/imagem.jpg
+
+  Quem recebe vê o aviso com o caminho do arquivo salvo.
+  As imagens recebidas ficam em: Downloads/ThreadTalk (na pasta do usuário)
+
+
 * Sair do chat e encerrar a conexão:
 
   /q
@@ -131,6 +140,8 @@ Com o servidor rodando, execute a classe:
    e abra no navegador:  http://localhost:8080
 
    - Cada aba do navegador é um usuário diferente.
+
+   - Para mandar imagem, abra um grupo ou uma conversa e clique em "Imagem".
 
    - O Tailwind CSS vem de um CDN, então a página precisa de internet para
      aparecer com o estilo.

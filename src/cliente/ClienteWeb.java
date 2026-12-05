@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /* Interface web do ThreadTalk (página em src/cliente/web/index.html).
  * O navegador não consegue abrir um socket TCP, então esta classe faz a ponte:
@@ -29,6 +30,7 @@ public class ClienteWeb {
         final Socket socket;
         final DataInputStream in;
         final DataOutputStream out;
+        final RecebedorImagem recebedor = new RecebedorImagem();
 
         Sessao(Socket socket, DataInputStream in, DataOutputStream out) {
             this.socket = socket;
@@ -39,6 +41,10 @@ public class ClienteWeb {
 
     // Várias threads acessam ao mesmo tempo, por isso ConcurrentHashMap
     private static final ConcurrentHashMap<String, Sessao> sessoes = new ConcurrentHashMap<>();
+
+    // Imagens recebidas que a página pode mostrar: número -> arquivo salvo
+    private static final ConcurrentHashMap<String, Path> imagens = new ConcurrentHashMap<>();
+    private static final AtomicInteger proximaImagem = new AtomicInteger();
 
     public static void main(String[] args) throws IOException {
         int portaWeb = 8080;
@@ -53,6 +59,8 @@ public class ClienteWeb {
         http.createContext("/conectar", ClienteWeb::conectar);
         http.createContext("/eventos", ClienteWeb::eventos);
         http.createContext("/enviar", ClienteWeb::enviar);
+        http.createContext("/imagem", ClienteWeb::enviarImagem);
+        http.createContext("/arquivo", ClienteWeb::arquivo);
         http.start();
 
         System.out.println("Interface web do ThreadTalk em: http://localhost:" + portaWeb);
@@ -141,6 +149,16 @@ public class ClienteWeb {
             while (true) {
                 String msg = s.in.readUTF();
 
+                // Partes de imagem não vão para o navegador: quando a imagem fica pronta, manda só o aviso
+                // [IMAGEM] <conversa> <remetente> <número>
+                if (RecebedorImagem.ehImagem(msg)) {
+                    RecebedorImagem.Imagem imagem = s.recebedor.receber(msg);
+                    if (imagem == null) continue;
+                    String numero = String.valueOf(proximaImagem.incrementAndGet());
+                    imagens.put(numero, imagem.arquivo());
+                    msg = "[IMAGEM] " + imagem.conversa() + " " + imagem.remetente() + " " + numero;
+                }
+
                 // Formato do navegador: cada linha começa com "data: " e termina com uma linha em branco
                 StringBuilder evento = new StringBuilder();
                 for (String linha : msg.split("\n", -1)) {
@@ -155,6 +173,7 @@ public class ClienteWeb {
             // Conexão encerrada
         } finally {
             sessoes.remove(id);
+            s.recebedor.fechar();
             s.socket.close();
         }
     }
@@ -182,6 +201,45 @@ public class ClienteWeb {
             responder(ex, 204, null);
         } catch (IOException e) {
             responder(ex, 502, "Conexão com o servidor perdida.");
+        }
+    }
+
+    // POST /imagem?destino=... -> envia a imagem (corpo = bytes do arquivo) em segundo plano
+    private static void enviarImagem(HttpExchange ex) throws IOException {
+        Sessao s = sessoes.get(lerParametro(ex, "id"));
+        if (s == null) {
+            responder(ex, 404, "Sessão não encontrada.");
+            return;
+        }
+
+        byte[] dados;
+        try (InputStream corpo = ex.getRequestBody()) {
+            dados = corpo.readNBytes(EnviadorImagem.TAMANHO_MAXIMO + 1); // lê no máximo 1 byte além do limite
+        }
+        String destino = lerParametro(ex, "destino");
+        String erro = EnviadorImagem.validar(destino, dados);
+        if (erro != null) {
+            responder(ex, 400, erro);
+            return;
+        }
+        EnviadorImagem.enviarEmSegundoPlano(s.out, destino, lerParametro(ex, "nome"), dados);
+        responder(ex, 204, null);
+    }
+
+    // GET /arquivo?n=... -> devolve uma imagem recebida
+    private static void arquivo(HttpExchange ex) throws IOException {
+        Path arquivo = imagens.get(lerParametro(ex, "n"));
+        if (arquivo == null || !Files.exists(arquivo)) {
+            responder(ex, 404, "Imagem não encontrada.");
+            return;
+        }
+        byte[] dados = Files.readAllBytes(arquivo);
+        boolean png = arquivo.toString().toLowerCase().endsWith(".png");
+        ex.getResponseHeaders().set("Content-Type", png ? "image/png" : "image/jpeg");
+        ex.getResponseHeaders().set("Cache-Control", "max-age=3600");
+        ex.sendResponseHeaders(200, dados.length);
+        try (OutputStream corpo = ex.getResponseBody()) {
+            corpo.write(dados);
         }
     }
 
