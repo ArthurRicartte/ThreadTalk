@@ -103,16 +103,23 @@ Após conectar pela janela inicial, digite os comandos abaixo no console:
   /help
 
 
-* Grupos:
+* Grupos (fechados: só entra quem for convidado):
 
-  /criar nome        cria um grupo e já entra nele
-  /entrar nome       entra em um grupo existente
-  /sairgrupo nome    sai de um grupo (grupo vazio é apagado)
-  /membros nome      lista os membros de um grupo
-  /grupos            lista os grupos existentes
-  #nome mensagem     envia mensagem para todos os membros do grupo
+  /criar nome                 cria um grupo (você vira o líder)
+  /convidar #nome usuario     convida alguém (só líder e administradores)
+  /aceitar #nome              aceita um convite
+  /recusar #nome              recusa um convite
+  /remover #nome usuario      remove um membro (só líder e administradores)
+  /admin #nome usuario        torna um membro administrador (só o líder)
+  /sairgrupo #nome            sai de um grupo (ou /sair #nome; grupo vazio é apagado)
+  /membros #nome              lista os membros e quem é líder/admin
+  /grupos                     lista os grupos existentes
+  #nome mensagem              envia mensagem para todos os membros do grupo
 
-  Exemplo: /criar pcd   e depois   #pcd bom dia, turma!
+  O convite e a resposta aparecem na conversa direta (DM) entre as duas pessoas.
+  Só o líder remove administradores. Se o líder sair, um administrador assume.
+
+  Exemplo: /criar pcd   depois   /convidar #pcd joao   e o joao responde /aceitar #pcd
 
 
 * Enviar imagem (PNG ou JPEG, até 10 MB):
@@ -142,6 +149,11 @@ Com o servidor rodando, execute a classe:
    - Cada aba do navegador é um usuário diferente.
 
    - Para mandar imagem, abra um grupo ou uma conversa e clique em "Imagem".
+
+   - A página completa o que já sabe pela conversa aberta:
+     dentro de um grupo: /convidar joao, /remover joao, /admin joao, /membros, /sair
+     na DM com o joao:   /convidar #grupo, /remover #grupo, /admin #grupo
+     na DM com quem te convidou: /aceitar ou /recusar (ou os botões)
 
    - O Tailwind CSS vem de um CDN, então a página precisa de internet para
      aparecer com o estilo.

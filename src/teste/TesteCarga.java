@@ -27,7 +27,7 @@ public class TesteCarga {
         DataInputStream[] ins = new DataInputStream[clientes];
         DataOutputStream[] outs = new DataOutputStream[clientes];
 
-        // Fase 1: todos conectam e entram no grupo
+        // Fase 1: todos conectam e entram no grupo (por convite)
         long inicio = System.currentTimeMillis();
         AtomicInteger falhasConexao = new AtomicInteger();
         List<Thread> threads = new ArrayList<>();
@@ -61,21 +61,42 @@ public class TesteCarga {
             if (i == 0) threads.get(0).join(); // espera o grupo ser criado
         }
         for (Thread t : threads) t.join();
+        if (falhasConexao.get() > 0) {
+            System.out.println("RESULTADO: FALHOU (" + falhasConexao.get() + " clientes não conseguiram conectar)");
+            System.exit(1);
+        }
 
+        // O primeiro convida todos; cada um espera o convite chegar na DM e aceita
         threads.clear();
+        Thread leituraLider = Thread.ofVirtual().start(() -> {
+            try { // o líder lê as respostas enquanto os outros entram, para a fila dele não encher
+                int entraram = 0;
+                while (entraram < clientes - 1) {
+                    if (ins[0].readUTF().contains("entrou no grupo")) entraram++;
+                }
+            } catch (IOException e) {
+                falhasConexao.incrementAndGet();
+            }
+        });
         for (int i = 1; i < clientes; i++) {
             final int id = i;
             threads.add(Thread.ofVirtual().start(() -> {
                 try {
-                    outs[id].writeUTF("/entrar " + grupo);
+                    esperar(ins[id], "/aceitar");
+                    outs[id].writeUTF("/aceitar " + grupo);
                     outs[id].flush();
                     esperar(ins[id], "Você entrou");
-                } catch (IOException | NullPointerException e) {
+                } catch (IOException e) {
                     falhasConexao.incrementAndGet();
                 }
             }));
         }
+        for (int i = 1; i < clientes; i++) {
+            outs[0].writeUTF("/convidar " + grupo + " teste" + i);
+            outs[0].flush();
+        }
         for (Thread t : threads) t.join();
+        leituraLider.join();
 
         long conectados = System.currentTimeMillis();
         System.out.println("Fase 1: " + (clientes - falhasConexao.get()) + " clientes conectados e no grupo em "

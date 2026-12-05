@@ -195,7 +195,7 @@ function conversa(chave) {
 function adicionar(chave, msg) {
   const c = conversa(chave);
   c.mensagens.push({ hora: hora(), ...msg });
-  if (chave !== atual) c.naoLidas++;
+  if (chave !== atual && msg.de !== meuNick) c.naoLidas++; // mensagem própria não conta como não lida
 }
 
 function abrir(chave) {
@@ -215,19 +215,21 @@ function receber(msg) {
   } else if ((m = msg.match(/^\[Para @(\S+)\]: ([\s\S]*)$/))) {
     adicionar('@' + m[1], { de: meuNick, texto: m[2] });
   } else if ((m = msg.match(/^\[#([^\]\s]+)\] Membros:([\s\S]*)$/))) {
-    const nomes = [...m[2].matchAll(/- @(\S+)/g)].map((x) => x[1]);
+    const nomes = [...m[2].matchAll(/- @(\S+)( \(\S+\))?/g)].map((x) => x[1] + (x[2] || ''));
     adicionar('#' + m[1], { sistema: true, texto: 'Membros: ' + nomes.join(', ') });
-  } else if ((m = msg.match(/^\[#([^\]\s]+)\] @(\S+) (entrou no|saiu do) grupo\.$/))) {
-    adicionar('#' + m[1], { sistema: true, texto: m[2] + ' ' + m[3] + ' grupo' });
-    atualizarListas();
   } else if ((m = msg.match(/^\[#([^\]\s]+)\] @(\S+): ([\s\S]*)$/))) {
     adicionar('#' + m[1], { de: m[2], texto: m[3] });
+  } else if ((m = msg.match(/^\[#([^\]\s]+)\] @(\S+) (.+?)\.?$/))) {
+    // Avisos do grupo: entrou, saiu, foi removido, agora é administrador/líder
+    adicionar('#' + m[1], { sistema: true, texto: m[2] + ' ' + m[3] });
+    atualizarListas();
   } else if (msg.startsWith('[Online]')) {
     online = [...msg.matchAll(/- @(\S+)/g)].map((x) => x[1]).filter((n) => n !== meuNick);
     mostrarSeDigitado('/list', msg);
   } else if (msg.startsWith('[Grupos]')) {
     gruposExistentes = [...msg.matchAll(/- #(\S+) \((\d+) membros\)( \(você está\))?/g)]
       .map((x) => ({ nome: x[1], membros: Number(x[2]), participo: !!x[3] }));
+    gruposExistentes.filter((g) => g.participo).forEach((g) => conversa('#' + g.nome));
     mostrarSeDigitado('/grupos', msg);
   } else if ((m = msg.match(/^\[Servidor\] (?:Grupo '#(\S+)' criado|Você entrou em '#(\S+)')/))) {
     const nome = m[1] || m[2];
@@ -235,7 +237,7 @@ function receber(msg) {
     atualizarListas();
     abrir('#' + nome);
     return;
-  } else if ((m = msg.match(/^\[Servidor\] Você saiu de '#(\S+)'/))) {
+  } else if ((m = msg.match(/^\[Servidor\] Você (?:saiu de|foi removido de) '#(\S+)'/))) {
     conversas.delete('#' + m[1]);
     if (atual === '#' + m[1]) atual = 'servidor';
     adicionar('servidor', { sistema: true, texto: msg.replace('[Servidor] ', '') });
@@ -265,10 +267,34 @@ $('formMensagem').addEventListener('submit', (e) => {
   $('campoMensagem').value = '';
   const comando = texto.toLowerCase();
   if (comando in digitados) digitados[comando]++;
-  // Comandos vão como estão; nas conversas coloca #grupo ou @usuario na frente
-  if (texto.startsWith('/') || atual === 'servidor') enviar(texto);
+  // Comandos vão como estão (completando o grupo, se preciso); nas conversas coloca #grupo ou @usuario na frente
+  if (texto.startsWith('/')) enviar(completarComando(texto));
+  else if (atual === 'servidor') enviar(texto);
   else enviar(atual + ' ' + texto);
 });
+
+// Completa o que já se sabe pela conversa aberta:
+//  - no grupo: "/convidar bia" vira "/convidar #pcd bia"; "/membros" e "/sair" usam o grupo aberto
+//  - na DM com a bia: "/convidar #pcd" vira "/convidar #pcd bia"; "/aceitar" e "/recusar" respondem ao último convite
+function completarComando(texto) {
+  const partes = texto.split(/\s+/);
+  const cmd = partes[0].toLowerCase();
+  const comUsuario = ['/convidar', '/remover', '/admin'];
+  if (atual.startsWith('#')) {
+    if (comUsuario.includes(cmd) && partes.length === 2 && !partes[1].startsWith('#')) {
+      return cmd + ' ' + atual + ' ' + partes[1];
+    }
+    if (['/membros', '/sairgrupo', '/sair'].includes(cmd) && partes.length === 1) return cmd + ' ' + atual;
+  }
+  if (atual.startsWith('@') && comUsuario.includes(cmd) && partes.length === 2 && partes[1].startsWith('#')) {
+    return cmd + ' ' + partes[1] + ' ' + atual.slice(1);
+  }
+  if (atual.startsWith('@') && ['/aceitar', '/recusar'].includes(cmd) && partes.length === 1) {
+    const convite = conversa(atual).mensagens.filter((m) => m.de !== meuNick && /\/aceitar #\S+ ou/.test(m.texto || '')).pop();
+    if (convite) return cmd + ' #' + convite.texto.match(/\/aceitar #(\S+)/)[1];
+  }
+  return texto;
+}
 
 $('formGrupo').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -316,14 +342,10 @@ function contador(chave) {
 function renderizar() {
   $('listaServidor').replaceChildren(itemLista('Servidor', 'servidor', { extra: contador('servidor') }));
 
-  // Grupos: os meus abrem a conversa, os outros aparecem apagados (clique para entrar)
+  // Grupos: só os que participo (para entrar em outro é preciso convite)
   const meus = [...conversas.keys()].filter((k) => k.startsWith('#'));
-  const outros = gruposExistentes.filter((g) => !g.participo && !conversas.has('#' + g.nome));
-  $('listaGrupos').replaceChildren(
-    ...meus.map((k) => itemLista(k, k, { extra: contador(k) })),
-    ...outros.map((g) => itemLista('#' + g.nome, null, { apagado: true, extra: 'entrar', acao: () => enviar('/entrar ' + g.nome) }))
-  );
-  if (!meus.length && !outros.length) $('listaGrupos').append(el('li', 'px-4 py-1.5 text-neutral-400', 'nenhum grupo'));
+  $('listaGrupos').replaceChildren(...meus.map((k) => itemLista(k, k, { extra: contador(k) })));
+  if (!meus.length) $('listaGrupos').append(el('li', 'px-4 py-1.5 text-neutral-400', 'nenhum grupo'));
 
   const diretas = [...conversas.keys()].filter((k) => k.startsWith('@'));
   $('listaDiretas').replaceChildren(...diretas.map((k) => itemLista(k, k, { extra: contador(k) })));
@@ -357,6 +379,10 @@ function renderizarConversa() {
     $('tituloConversa').textContent = atual;
     info = g ? g.membros + (g.membros === 1 ? ' membro' : ' membros') : '';
     $('campoMensagem').placeholder = 'Mensagem para ' + atual;
+    acoes.push(botaoAcao('convidar', () => {
+      const quem = prompt('Convidar quem para ' + atual + '?');
+      if (quem && quem.trim()) enviar('/convidar #' + nome + ' ' + quem.trim());
+    }));
     acoes.push(botaoAcao('membros', () => enviar('/membros ' + nome)));
     acoes.push(botaoAcao('sair do grupo', () => enviar('/sairgrupo ' + nome)));
   } else {
@@ -394,7 +420,21 @@ function renderizarConversa() {
         caixa.append(link);
         linha.append(caixa);
       } else {
-        linha.append(el('span', 'whitespace-pre-wrap break-words', msg.texto));
+        const texto = el('span', 'whitespace-pre-wrap break-words', msg.texto);
+        // Convite recebido na DM: botões para aceitar ou recusar
+        const convite = msg.de !== meuNick && msg.texto.match(/\/aceitar #(\S+) ou \/recusar #\S+$/);
+        if (convite && !msg.respondido) {
+          const botoes = el('span', 'flex gap-2 mt-1');
+          for (const acao of ['aceitar', 'recusar']) {
+            botoes.append(botaoAcao(acao, () => {
+              msg.respondido = true;
+              enviar('/' + acao + ' #' + convite[1]);
+              renderizar();
+            }));
+          }
+          texto.append(el('br'), botoes);
+        }
+        linha.append(texto);
       }
     }
     return linha;

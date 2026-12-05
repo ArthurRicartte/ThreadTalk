@@ -30,23 +30,33 @@ public final class ComandosGrupo {
             return true;
         }
 
-        // Comandos: /criar, /entrar, /sairgrupo, /membros, /grupos
-        String[] partes = entrada.split(" ", 2);
+        // Comandos: /criar, /convidar, /aceitar, /recusar, /remover, /admin, /sairgrupo, /membros, /grupos
+        String[] partes = entrada.trim().split(" +");
         String cmd = partes[0].toLowerCase();
-        String arg = partes.length > 1 ? partes[1].trim() : "";
+        String grupo = partes.length > 1 ? semPrefixo(partes[1], "#") : ""; // aceita "pcd" ou "#pcd"
+        String usuario = partes.length > 2 ? semPrefixo(partes[2], "@") : ""; // aceita "bia" ou "@bia"
 
         String resposta;
         switch (cmd) {
-            case "/criar"     -> resposta = GerenciadorGrupos.criar(nick, arg);
-            case "/entrar"    -> resposta = GerenciadorGrupos.entrar(nick, arg);
-            case "/sairgrupo" -> resposta = GerenciadorGrupos.sair(nick, arg);
-            case "/membros"   -> resposta = GerenciadorGrupos.membros(arg);
+            case "/criar"     -> resposta = GerenciadorGrupos.criar(nick, grupo);
+            case "/convidar"  -> resposta = GerenciadorGrupos.convidar(nick, grupo, usuario);
+            case "/aceitar"   -> resposta = GerenciadorGrupos.aceitar(nick, grupo);
+            case "/recusar"   -> resposta = GerenciadorGrupos.recusar(nick, grupo);
+            case "/remover"   -> resposta = GerenciadorGrupos.remover(nick, grupo, usuario);
+            case "/admin"     -> resposta = GerenciadorGrupos.tornarAdmin(nick, grupo, usuario);
+            case "/sairgrupo", "/sair" -> resposta = GerenciadorGrupos.sair(nick, grupo);
+            case "/membros"   -> resposta = GerenciadorGrupos.membros(grupo);
             case "/grupos"    -> resposta = GerenciadorGrupos.listar(nick);
+            case "/entrar"    -> resposta = "[Servidor] Os grupos são fechados: só entra quem um administrador convidar.";
             default -> {
                 return false; // comando que não é de grupo: deixa o ClientHandler decidir
             }
         }
-        fila.enviar(resposta);
+        if (resposta != null) fila.enviar(resposta); // null = os avisos já foram enviados
         return true;
+    }
+
+    private static String semPrefixo(String texto, String prefixo) {
+        return texto.startsWith(prefixo) ? texto.substring(prefixo.length()) : texto;
     }
 }
