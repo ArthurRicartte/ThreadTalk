@@ -30,10 +30,10 @@ Sistema concorrente e distribuído para troca de mensagens entre usuários.
 
 | Estágio | Tarefa / Descrição | Responsável | Status | Commits / Notas |
 | :--- | :--- | :---: | :---: | :--- |
-| **2.1** | **Gerenciador de Grupos e Salas:** Criar estrutura no servidor para armazenar/organizar salas, implementar comandos de criar, entrar e sair, e fazer broadcast para os membros da sala. | `@integrante` | 🔴 A Fazer | - |
-| **2.2** | **Controle de Acesso Simultâneo:** Proteger dados compartilhados no servidor contra condições de corrida (entrada, saída e envio simultâneo) e validar nicknames duplicados. | `@integrante` | 🔴 A Fazer | - |
-| **2.3** | **Escalabilidade do Servidor:** Otimizar o gerenciamento de threads/tarefas (ex: Virtual Threads) para suportar múltiplos clientes em paralelo com menor consumo de memória e realizar testes de carga. | `@integrante` | 🔴 A Fazer | - |
-| **2.4** | **Interface Gráfica para Grupos:** Atualizar a GUI com painel lateral de usuários online, navegação entre salas ativas e exibição organizada do histórico de cada sala. | `@integrante` | 🔴 A Fazer | - |
+| **2.1** | **Gerenciador de Grupos e Salas:** Criar estrutura no servidor para armazenar/organizar salas, implementar comandos de criar, entrar e sair, e fazer broadcast para os membros da sala. | `JVsegundo` / `Marquison` | 🟢 Concluído | `ddfbe5d`, `a61880e`. Classes `Grupo`, `GerenciadorGrupos` e `ComandosGrupo`. Grupos fechados: quem cria é o líder; líder e administradores convidam (`/convidar`) e removem (`/remover`); o convite chega na DM e a pessoa responde com `/aceitar` ou `/recusar`; o líder escolhe administradores (`/admin`). Também `/sairgrupo`, `/membros`, `/grupos`, `#grupo msg` e `/help`. |
+| **2.2** | **Controle de Acesso Simultâneo:** Proteger dados compartilhados no servidor contra condições de corrida (entrada, saída e envio simultâneo) e validar nicknames duplicados. | `JVsegundo` / `Marquison` | 🟢 Concluído | `6482cf1` + fila de saída. Nick único com `putIfAbsent` atômico. Mudanças nos grupos protegidas por `synchronized(LOCK)`, sem I/O dentro. Cada cliente tem uma `FilaSaida` (produtor-consumidor com buffer limitado, `ReentrantLock` + `Condition`) e uma única thread que escreve no socket, então as mensagens não se misturam. Um cliente que para de ler é desconectado em vez de travar quem manda mensagem para ele. |
+| **2.3** | **Escalabilidade do Servidor:** Otimizar o gerenciamento de threads/tarefas (ex: Virtual Threads) para suportar múltiplos clientes em paralelo com menor consumo de memória e realizar testes de carga. | `Arthur` / `Marquison` | 🟢 Concluído | Virtual Threads por cliente (uma lê e uma escreve). `teste.TesteCarga` mostrou clientes travando com 200+ conexões simultâneas: o backlog do `ServerSocket` passou de 50 para 1024. Resultado: 1000 clientes simultâneos, 5 milhões de entregas sem perda, com ~50 threads do sistema. |
+| **2.4** | **Interface Gráfica para Grupos:** Atualizar a GUI com painel lateral de usuários online, navegação entre salas ativas e exibição organizada do histórico de cada sala. | `Marquison` | 🟢 Concluído | `b6c74ae`. Interface web: `cliente.ClienteWeb` (ponte HTTP ↔ Socket, uma Virtual Thread por requisição) + `src/cliente/web/index.html` (Tailwind). Painel com grupos, mensagens diretas e usuários online; histórico separado por conversa. |
 
 ---
 
@@ -42,10 +42,10 @@ Sistema concorrente e distribuído para troca de mensagens entre usuários.
 
 | Estágio | Tarefa / Descrição | Responsável | Status | Commits / Notas |
 | :--- | :--- | :---: | :---: | :--- |
-| **3.1** | **Formato de Envio de Arquivos:** Definir cabeçalho/pacote identificando o tipo de payload (texto ou imagem), tamanho em bytes e rotina de leitura/escrita binária. | `@integrante` | 🔴 A Fazer | - |
-| **3.2** | **Envio em Segundo Plano:** Criar tarefa dedicada no cliente para upload de imagens em background sem travar o envio ou recebimento de texto. | `@integrante` | 🔴 A Fazer | - |
-| **3.3** | **Recepção e Download pelo Servidor:** Ajustar o servidor para receber e retransmitir imagens ao grupo, salvando automaticamente o arquivo na pasta de downloads do receptor. | `@integrante` | 🔴 A Fazer | - |
-| **3.4** | **Exibição de Imagens na Interface:** Exibir a imagem ou miniatura clicável no chat e adicionar o botão *"Anexar Imagem"* com seletor de arquivos na GUI. | `@integrante` | 🔴 A Fazer | - |
+| **3.1** | **Formato de Envio de Arquivos:** Definir cabeçalho/pacote identificando o tipo de payload (texto ou imagem), tamanho em bytes e rotina de leitura/escrita binária. | `Marquison` | 🟢 Concluído | A imagem vai em partes de 30 KB, cada uma como texto em Base64 (cabe no limite de 64 KB do `writeUTF`): `/img <destino> <id> <partes> <nome>` e `/parte <destino> <id> <n> <base64>`. Só PNG, JPEG ou WebP (confere os primeiros bytes), até 10 MB. |
+| **3.2** | **Envio em Segundo Plano:** Criar tarefa dedicada no cliente para upload de imagens em background sem travar o envio ou recebimento de texto. | `Marquison` | 🟢 Concluído | `EnviadorImagem`: o envio roda numa Virtual Thread e um `Semaphore(2)` limita os envios simultâneos. Cada parte é escrita sozinha (`synchronized(out)`), então o texto passa entre as partes. |
+| **3.3** | **Recepção e Download pelo Servidor:** Ajustar o servidor para receber e retransmitir imagens ao grupo, salvando automaticamente o arquivo na pasta de downloads do receptor. | `Marquison` | 🟢 Concluído | `ComandosArquivo` no servidor só repassa cada parte pelas filas dos destinatários (grupo ou DM). `RecebedorImagem` no cliente junta as partes em ordem e salva em `~/Downloads/ThreadTalk`. |
+| **3.4** | **Exibição de Imagens na Interface:** Exibir a imagem ou miniatura clicável no chat e adicionar o botão *"Anexar Imagem"* com seletor de arquivos na GUI. | `Marquison` | 🟢 Concluído | Web: botão "Imagem" e miniatura clicável na conversa. Terminal: `/enviarimg <#grupo\|@usuario> <arquivo>` e aviso com o caminho da imagem salva. |
 
 ---
 

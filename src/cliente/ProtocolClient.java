@@ -2,6 +2,7 @@ package cliente;
 
 import java.net.*;
 import java.io.*;
+import java.nio.file.*;
 import java.util.*;
 import javax.swing.SwingUtilities;
 
@@ -29,8 +30,17 @@ public class ProtocolClient {
                     if (!stdIn.hasNextLine()) break;
                     String fromUser = stdIn.nextLine();
 
-                    out.writeUTF(fromUser);
-                    out.flush();
+                    // Envio de imagem: /enviarimg <#grupo|@usuario> <caminho do arquivo>
+                    if (fromUser.startsWith("/enviarimg")) {
+                        enviarImagem(out, fromUser);
+                        continue;
+                    }
+
+                    // synchronized: o envio de imagem também escreve neste out, em outra thread
+                    synchronized (out) {
+                        out.writeUTF(fromUser);
+                        out.flush();
+                    }
 
                     //Condição de finalização da conexão com o servidor
                     if (fromUser.equalsIgnoreCase("/q")) {
@@ -48,5 +58,27 @@ public class ProtocolClient {
             }
         });
         cliThread.start();
+    }
+
+    private static void enviarImagem(DataOutputStream out, String comando) {
+        String[] partes = comando.split(" ", 3);
+        if (partes.length < 3) {
+            System.out.println("Use: /enviarimg <#grupo|@usuario> <caminho do arquivo>");
+            return;
+        }
+        String destino = partes[1];
+        Path arquivo = Path.of(partes[2].trim());
+        try {
+            byte[] dados = Files.readAllBytes(arquivo);
+            String erro = EnviadorImagem.validar(destino, dados);
+            if (erro != null) {
+                System.out.println(erro);
+                return;
+            }
+            EnviadorImagem.enviarEmSegundoPlano(out, destino, arquivo.getFileName().toString(), dados);
+            System.out.println("Enviando " + arquivo.getFileName() + " para " + destino + "...");
+        } catch (IOException e) {
+            System.out.println("Não foi possível ler o arquivo: " + arquivo);
+        }
     }
 }

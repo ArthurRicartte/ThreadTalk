@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ThreadTalk</title>
+  <link rel="icon" href="data:,">
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+</head>
+<body class="h-screen bg-white text-neutral-900 text-sm antialiased">
+
+  <!-- ===================== TELA DE CONEXÃO ===================== -->
+  <main id="telaLogin" class="h-full flex items-center justify-center">
+    <form id="formLogin" class="w-80 border border-neutral-900">
+      <div class="px-5 py-4 border-b border-neutral-900">
+        <h1 class="font-semibold">ThreadTalk</h1>
+        <p class="text-neutral-500">Conectar ao servidor</p>
+      </div>
+      <div class="px-5 py-4 space-y-3">
+        <label class="block">
+          <span class="block mb-1 text-neutral-500">IP do servidor</span>
+          <input name="ip" value="localhost" class="w-full border border-neutral-300 px-2 py-1.5 outline-none focus:border-neutral-900">
+        </label>
+        <label class="block">
+          <span class="block mb-1 text-neutral-500">Porta</span>
+          <input name="porta" value="4444" class="w-full border border-neutral-300 px-2 py-1.5 outline-none focus:border-neutral-900">
+        </label>
+        <label class="block">
+          <span class="block mb-1 text-neutral-500">Nickname</span>
+          <input name="nick" autofocus autocomplete="off" class="w-full border border-neutral-300 px-2 py-1.5 outline-none focus:border-neutral-900">
+        </label>
+        <p id="erroLogin" class="min-h-5 text-neutral-900"></p>
+      </div>
+      <button id="btnConectar" class="w-full bg-neutral-900 text-white py-2.5 hover:bg-neutral-700 disabled:bg-neutral-400">Conectar</button>
+    </form>
+  </main>
+
+  <!-- ===================== TELA DO CHAT ===================== -->
+  <main id="telaChat" class="hidden h-full grid grid-cols-[220px_1fr]">
+
+    <!-- Barra lateral -->
+    <aside class="flex flex-col border-r border-neutral-900 min-h-0">
+      <div class="px-4 h-12 flex items-center justify-between border-b border-neutral-900">
+        <span class="font-semibold">ThreadTalk</span>
+        <span id="meuNick" class="text-neutral-500 truncate ml-2"></span>
+      </div>
+
+      <nav class="flex-1 overflow-y-auto py-2">
+        <ul id="listaServidor"></ul>
+
+        <h2 class="px-4 pt-4 pb-1 text-xs text-neutral-500">Grupos</h2>
+        <ul id="listaGrupos"></ul>
+        <form id="formGrupo" class="flex mx-4 mt-2 border border-neutral-300 focus-within:border-neutral-900">
+          <input id="nomeGrupo" placeholder="novo grupo" autocomplete="off" class="min-w-0 flex-1 px-2 py-1 outline-none">
+          <button class="px-2 border-l border-neutral-300 hover:bg-neutral-100">criar</button>
+        </form>
+
+        <h2 class="px-4 pt-5 pb-1 text-xs text-neutral-500">Mensagens diretas</h2>
+        <ul id="listaDiretas"></ul>
+
+        <h2 class="px-4 pt-5 pb-1 text-xs text-neutral-500">Online</h2>
+        <ul id="listaOnline"></ul>
+      </nav>
+
+      <button id="btnSair" class="h-10 border-t border-neutral-900 text-left px-4 hover:bg-neutral-100">Sair</button>
+    </aside>
+
+    <!-- Conversa aberta -->
+    <section class="flex flex-col min-h-0">
+      <header class="h-12 px-4 flex items-center justify-between border-b border-neutral-900">
+        <div class="truncate">
+          <span id="tituloConversa" class="font-semibold"></span>
+          <span id="infoConversa" class="ml-2 text-neutral-500"></span>
+        </div>
+        <div id="acoesConversa" class="flex gap-2"></div>
+      </header>
+
+      <div id="mensagens" class="flex-1 overflow-y-auto px-4 py-3 space-y-1"></div>
+
+      <form id="formMensagem" class="flex border-t border-neutral-900">
+        <button type="button" id="btnImagem" class="px-4 border-r border-neutral-900 hover:bg-neutral-100">Imagem</button>
+        <input type="file" id="arquivoImagem" accept="image/png,image/jpeg,image/webp" class="hidden">
+        <input id="campoMensagem" autocomplete="off" maxlength="2000" class="flex-1 px-4 py-3 outline-none">
+        <button class="px-6 border-l border-neutral-900 hover:bg-neutral-100">Enviar</button>
+      </form>
+    </section>
+  </main>
+
+<script>
+// ---------- Estado ----------
+// Cada conversa tem uma chave: "servidor", "#grupo" ou "@usuario"
+let sessao = null;
+let meuNick = '';
+let eventos = null;         // recebe as mensagens do servidor
+let atualizador = null;     // pede /list e /grupos a cada 5 s
+let atual = 'servidor';
+let conversaDesenhada = null;
+let online = [];
+let gruposExistentes = [];
+const conversas = new Map();
+// Respostas de /list e /grupos só aparecem na conversa quando o usuário digita o comando
+const digitados = { '/list': 0, '/grupos': 0 };
+
+const $ = (id) => document.getElementById(id);
+
+function el(tag, classes, texto) {
+  const e = document.createElement(tag);
+  if (classes) e.className = classes;
+  if (texto !== undefined) e.textContent = texto; // textContent para não executar HTML de outros usuários
+  return e;
+}
+
+function hora() {
+  return new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+
+// ---------- Comunicação com o ClienteWeb ----------
+function enviar(texto) {
+  return fetch('/enviar?id=' + sessao, { method: 'POST', body: texto });
+}
+
+function atualizarListas() {
+  enviar('/list');
+  enviar('/grupos');
+}
+
+$('formLogin').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const dados = new FormData(e.target);
+  $('btnConectar').disabled = true;
+  $('erroLogin').textContent = 'Conectando...';
+  try {
+    const r = await fetch('/conectar', { method: 'POST', body: new URLSearchParams(dados) });
+    const texto = await r.text();
+    if (!r.ok) {
+      $('erroLogin').textContent = texto;
+      return;
+    }
+    const [id, ...boasVindas] = texto.split('\n');
+    iniciarChat(id, dados.get('nick').trim(), boasVindas.join('\n'));
+  } catch {
+    $('erroLogin').textContent = 'ClienteWeb não está respondendo.';
+  } finally {
+    $('btnConectar').disabled = false;
+  }
+});
+
+function iniciarChat(id, nick, boasVindas) {
+  sessao = id;
+  meuNick = nick;
+  atual = 'servidor';
+  online = [];
+  gruposExistentes = [];
+  conversas.clear();
+  digitados['/list'] = 0;
+  digitados['/grupos'] = 0;
+  conversa('servidor');
+  adicionar('servidor', { sistema: true, texto: boasVindas.replace('[Servidor] ', '') });
+
+  $('meuNick').textContent = '@' + nick;
+  $('telaLogin').classList.add('hidden');
+  $('telaChat').classList.remove('hidden');
+
+  eventos = new EventSource('/eventos?id=' + id);
+  eventos.onmessage = (e) => receber(e.data);
+  eventos.onerror = () => encerrar('Conexão com o servidor encerrada.');
+
+  atualizarListas();
+  atualizador = setInterval(atualizarListas, 5000);
+  renderizar();
+  $('campoMensagem').focus();
+}
+
+function encerrar(motivo) {
+  if (!sessao) return;
+  sessao = null;
+  if (eventos) eventos.close();
+  clearInterval(atualizador);
+  $('telaChat').classList.add('hidden');
+  $('telaLogin').classList.remove('hidden');
+  $('erroLogin').textContent = motivo;
+}
+
+// Ao fechar a aba, avisa o servidor
+window.addEventListener('pagehide', () => {
+  if (sessao) navigator.sendBeacon('/enviar?id=' + sessao, '/q');
+});
+
+// ---------- Conversas ----------
+function conversa(chave) {
+  if (!conversas.has(chave)) conversas.set(chave, { mensagens: [], naoLidas: 0 });
+  return conversas.get(chave);
+}
+
+function adicionar(chave, msg) {
+  const c = conversa(chave);
+  c.mensagens.push({ hora: hora(), ...msg });
+  if (chave !== atual && msg.de !== meuNick) c.naoLidas++; // mensagem própria não conta como não lida
+}
+
+function abrir(chave) {
+  atual = chave;
+  conversa(chave).naoLidas = 0;
+  renderizar();
+  $('campoMensagem').focus();
+}
+
+// ---------- Mensagens que chegam do servidor ----------
+function receber(msg) {
+  let m;
+  if ((m = msg.match(/^\[IMAGEM\] (\S+) (\S+) (\S+)$/))) {
+    adicionar(m[1], { de: m[2], imagem: '/arquivo?n=' + m[3] });
+  } else if ((m = msg.match(/^\[DM de @(\S+)\]: ([\s\S]*)$/))) {
+    adicionar('@' + m[1], { de: m[1], texto: m[2] });
+  } else if ((m = msg.match(/^\[Para @(\S+)\]: ([\s\S]*)$/))) {
+    adicionar('@' + m[1], { de: meuNick, texto: m[2] });
+    // Enviada de outra conversa: mostra um aviso onde o usuário está
+    if (atual !== '@' + m[1]) adicionar(atual, { sistema: true, texto: 'para @' + m[1] + ': ' + m[2] });
+  } else if ((m = msg.match(/^\[#([^\]\s]+)\] Membros:([\s\S]*)$/))) {
+    const nomes = [...m[2].matchAll(/- @(\S+)( \(\S+\))?/g)].map((x) => x[1] + (x[2] || ''));
+    adicionar('#' + m[1], { sistema: true, texto: 'Membros: ' + nomes.join(', ') });
+  } else if ((m = msg.match(/^\[#([^\]\s]+)\] @(\S+): ([\s\S]*)$/))) {
+    adicionar('#' + m[1], { de: m[2], texto: m[3] });
+  } else if ((m = msg.match(/^\[#([^\]\s]+)\] @(\S+) (.+?)\.?$/))) {
+    // Avisos do grupo: entrou, saiu, foi removido, agora é administrador/líder
+    adicionar('#' + m[1], { sistema: true, texto: m[2] + ' ' + m[3] });
+    atualizarListas();
+  } else if (msg.startsWith('[Online]')) {
+    online = [...msg.matchAll(/- @(\S+)/g)].map((x) => x[1]).filter((n) => n !== meuNick);
+    mostrarSeDigitado('/list', msg);
+  } else if (msg.startsWith('[Grupos]')) {
+    gruposExistentes = [...msg.matchAll(/- #(\S+) \((\d+) membros\)( \(você está\))?/g)]
+      .map((x) => ({ nome: x[1], membros: Number(x[2]), participo: !!x[3] }));
+    gruposExistentes.filter((g) => g.participo).forEach((g) => conversa('#' + g.nome));
+    mostrarSeDigitado('/grupos', msg);
+  } else if ((m = msg.match(/^\[Servidor\] (?:Grupo '#(\S+)' criado|Você entrou em '#(\S+)')/))) {
+    const nome = m[1] || m[2];
+    adicionar('#' + nome, { sistema: true, texto: msg.replace('[Servidor] ', '') });
+    atualizarListas();
+    abrir('#' + nome);
+    return;
+  } else if ((m = msg.match(/^\[Servidor\] Você (?:saiu de|foi removido de) '#(\S+)'/))) {
+    conversas.delete('#' + m[1]);
+    if (atual === '#' + m[1]) atual = 'servidor';
+    adicionar('servidor', { sistema: true, texto: msg.replace('[Servidor] ', '') });
+    atualizarListas();
+  } else if (msg === '[Servidor] Desconectado.') {
+    encerrar('Você saiu do chat.');
+    return;
+  } else {
+    // Avisos, erros e /help aparecem na conversa aberta
+    adicionar(atual, { sistema: true, texto: msg.replace(/^\[Servidor\] /, '') });
+  }
+  renderizar();
+}
+
+function mostrarSeDigitado(comando, msg) {
+  if (digitados[comando] > 0) {
+    digitados[comando]--;
+    adicionar(atual, { sistema: true, texto: msg });
+  }
+}
+
+// ---------- Envio ----------
+$('formMensagem').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const texto = $('campoMensagem').value.trim();
+  if (!texto) return;
+  $('campoMensagem').value = '';
+  const comando = texto.toLowerCase();
+  if (comando in digitados) digitados[comando]++;
+  // Comandos vão como estão (completando o grupo, se preciso).
+  // "@bia oi" e "#grupo oi" vão direto, de qualquer conversa. O resto vai para a conversa aberta.
+  if (/^\/enviarimg(\s|$)/i.test(texto)) enviarImagemDoDisco(texto);
+  else if (texto.startsWith('/')) enviar(completarComando(texto));
+  else if (atual === 'servidor' || /^[@#]\S+ \S/.test(texto)) enviar(texto);
+  else enviar(atual + ' ' + texto);
+});
+
+// "/enviarimg caminho" envia para a conversa aberta; "/enviarimg #grupo caminho" ou "@usuario caminho" para outra.
+// Quem lê o arquivo do disco é o ClienteWeb (o navegador não consegue abrir um arquivo pelo caminho).
+async function enviarImagemDoDisco(texto) {
+  let caminho = texto.replace(/^\/enviarimg\s*/i, '');
+  let destino = atual;
+  const m = caminho.match(/^([@#]\S+)\s+(.+)$/);
+  if (m) {
+    destino = m[1];
+    caminho = m[2];
+  }
+  if (!caminho || destino === 'servidor') {
+    adicionar(atual, { sistema: true, texto: 'Use: /enviarimg caminho (dentro de um grupo ou DM) ou /enviarimg #grupo caminho' });
+    renderizar();
+    return;
+  }
+  const r = await fetch('/enviarimg?id=' + sessao + '&destino=' + encodeURIComponent(destino), { method: 'POST', body: caminho });
+  const resposta = await r.text();
+  if (r.ok) adicionar(destino, { de: meuNick, imagem: '/arquivo?n=' + resposta });
+  else adicionar(atual, { sistema: true, texto: resposta });
+  renderizar();
+}
+
+// Completa o que já se sabe pela conversa aberta:
+//  - no grupo: "/convidar bia" vira "/convidar #pcd bia"; "/membros" e "/sair" usam o grupo aberto
+//  - na DM com a bia: "/convidar #pcd" vira "/convidar #pcd bia"; "/aceitar" e "/recusar" respondem ao último convite
+function completarComando(texto) {
+  const partes = texto.split(/\s+/);
+  const cmd = partes[0].toLowerCase();
+  const comUsuario = ['/convidar', '/remover', '/admin'];
+  if (atual.startsWith('#')) {
+    if (comUsuario.includes(cmd) && partes.length === 2 && !partes[1].startsWith('#')) {
+      return cmd + ' ' + atual + ' ' + partes[1];
+    }
+    if (['/membros', '/sairgrupo', '/sair'].includes(cmd) && partes.length === 1) return cmd + ' ' + atual;
+  }
+  if (atual.startsWith('@') && comUsuario.includes(cmd) && partes.length === 2 && partes[1].startsWith('#')) {
+    return cmd + ' ' + partes[1] + ' ' + atual.slice(1);
+  }
+  if (atual.startsWith('@') && ['/aceitar', '/recusar'].includes(cmd) && partes.length === 1) {
+    const convite = conversa(atual).mensagens.filter((m) => m.de !== meuNick && /\/aceitar #\S+ ou/.test(m.texto || '')).pop();
+    if (convite) return cmd + ' #' + convite.texto.match(/\/aceitar #(\S+)/)[1];
+  }
+  return texto;
+}
+
+$('formGrupo').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const nome = $('nomeGrupo').value.trim();
+  if (!nome) return;
+  $('nomeGrupo').value = '';
+  enviar('/criar ' + nome);
+});
+
+$('btnSair').addEventListener('click', () => enviar('/q'));
+
+// Imagem: o ClienteWeb divide em partes e envia em segundo plano; aqui ela já aparece na hora
+$('btnImagem').addEventListener('click', () => $('arquivoImagem').click());
+$('arquivoImagem').addEventListener('change', async (e) => {
+  const arquivo = e.target.files[0];
+  e.target.value = '';
+  if (!arquivo || atual === 'servidor') return;
+  const destino = atual;
+  const url = '/imagem?id=' + sessao + '&destino=' + encodeURIComponent(destino) + '&nome=' + encodeURIComponent(arquivo.name);
+  const r = await fetch(url, { method: 'POST', body: arquivo });
+  if (r.ok) adicionar(destino, { de: meuNick, imagem: URL.createObjectURL(arquivo) });
+  else adicionar(destino, { sistema: true, texto: await r.text() });
+  renderizar();
+});
+
+// ---------- Tela ----------
+function itemLista(rotulo, chave, opcoes = {}) {
+  const li = el('li');
+  const ativo = chave === atual;
+  const botao = el('button',
+    'w-full flex justify-between px-4 py-1.5 text-left ' +
+    (ativo ? 'bg-neutral-900 text-white' : opcoes.apagado ? 'text-neutral-400 hover:bg-neutral-100 hover:text-neutral-900' : 'hover:bg-neutral-100'));
+  botao.append(el('span', 'truncate', rotulo));
+  if (opcoes.extra) botao.append(el('span', ativo ? 'text-neutral-400' : 'text-neutral-500', opcoes.extra));
+  botao.addEventListener('click', opcoes.acao || (() => abrir(chave)));
+  li.append(botao);
+  return li;
+}
+
+function contador(chave) {
+  const c = conversas.get(chave);
+  return c && c.naoLidas > 0 ? String(c.naoLidas) : '';
+}
+
+function renderizar() {
+  $('listaServidor').replaceChildren(itemLista('Servidor', 'servidor', { extra: contador('servidor') }));
+
+  // Grupos: só os que participo (para entrar em outro é preciso convite)
+  const meus = [...conversas.keys()].filter((k) => k.startsWith('#'));
+  $('listaGrupos').replaceChildren(...meus.map((k) => itemLista(k, k, { extra: contador(k) })));
+  if (!meus.length) $('listaGrupos').append(el('li', 'px-4 py-1.5 text-neutral-400', 'nenhum grupo'));
+
+  const diretas = [...conversas.keys()].filter((k) => k.startsWith('@'));
+  $('listaDiretas').replaceChildren(...diretas.map((k) => itemLista(k, k, { extra: contador(k) })));
+  if (!diretas.length) $('listaDiretas').append(el('li', 'px-4 py-1.5 text-neutral-400', 'nenhuma conversa'));
+
+  // Online: clique para mandar mensagem direta
+  $('listaOnline').replaceChildren(...online.map((n) => itemLista(n, null, { acao: () => abrir('@' + n) })));
+  if (!online.length) $('listaOnline').append(el('li', 'px-4 py-1.5 text-neutral-400', 'só você'));
+
+  renderizarConversa();
+}
+
+function botaoAcao(texto, acao) {
+  const b = el('button', 'border border-neutral-300 px-2 py-0.5 hover:border-neutral-900', texto);
+  b.addEventListener('click', acao);
+  return b;
+}
+
+function renderizarConversa() {
+  const c = conversa(atual);
+  const acoes = [];
+  let info = '';
+
+  if (atual === 'servidor') {
+    $('tituloConversa').textContent = 'Servidor';
+    info = 'avisos e comandos (/help)';
+    $('campoMensagem').placeholder = 'Digite um comando, ex.: /help';
+  } else if (atual.startsWith('#')) {
+    const nome = atual.slice(1);
+    const g = gruposExistentes.find((x) => x.nome === nome);
+    $('tituloConversa').textContent = atual;
+    info = g ? g.membros + (g.membros === 1 ? ' membro' : ' membros') : '';
+    $('campoMensagem').placeholder = 'Mensagem para ' + atual;
+    acoes.push(botaoAcao('convidar', () => {
+      const quem = prompt('Convidar quem para ' + atual + '?');
+      if (quem && quem.trim()) enviar('/convidar #' + nome + ' ' + quem.trim());
+    }));
+    acoes.push(botaoAcao('membros', () => enviar('/membros ' + nome)));
+    acoes.push(botaoAcao('sair do grupo', () => enviar('/sairgrupo ' + nome)));
+  } else {
+    $('tituloConversa').textContent = atual;
+    info = online.includes(atual.slice(1)) ? 'online' : 'offline';
+    $('campoMensagem').placeholder = 'Mensagem para ' + atual;
+  }
+  $('infoConversa').textContent = info;
+  $('btnImagem').classList.toggle('hidden', atual === 'servidor');
+  $('acoesConversa').replaceChildren(...acoes);
+
+  // Desce até a última mensagem
+  const lista = $('mensagens');
+  const noFim = atual !== conversaDesenhada || lista.scrollHeight - lista.scrollTop - lista.clientHeight < 40;
+  conversaDesenhada = atual;
+  lista.replaceChildren(...c.mensagens.map((msg) => {
+    const linha = el('div', 'grid grid-cols-[3rem_7rem_1fr] gap-2 py-0.5 ' + (msg.de === meuNick ? 'bg-neutral-100 -mx-4 px-4' : ''));
+    linha.append(el('span', 'text-neutral-400 tabular-nums', msg.hora));
+    if (msg.sistema) {
+      // Textos de várias linhas (ex.: /help) usam fonte monoespaçada para ficar alinhados
+      const mono = msg.texto.includes('\n') ? ' font-mono text-xs' : '';
+      linha.append(el('span', 'col-span-2 text-neutral-500 whitespace-pre-wrap break-words' + mono, msg.texto));
+    } else {
+      linha.append(el('span', 'font-semibold truncate', msg.de));
+      if (msg.imagem) {
+        // Miniatura: clique abre a imagem inteira numa aba nova
+        const link = el('a');
+        link.href = msg.imagem;
+        link.target = '_blank';
+        const img = el('img', 'max-h-60 max-w-xs border border-neutral-300');
+        img.src = msg.imagem;
+        img.addEventListener('load', () => { if (noFim) lista.scrollTop = lista.scrollHeight; });
+        link.append(img);
+        const caixa = el('span');
+        caixa.append(link);
+        linha.append(caixa);
+      } else {
+        const texto = el('span', 'whitespace-pre-wrap break-words', msg.texto);
+        // Convite recebido na DM: botões para aceitar ou recusar
+        const convite = msg.de !== meuNick && msg.texto.match(/\/aceitar #(\S+) ou \/recusar #\S+$/);
+        if (convite && !msg.respondido) {
+          const botoes = el('span', 'flex gap-2 mt-1');
+          for (const acao of ['aceitar', 'recusar']) {
+            botoes.append(botaoAcao(acao, () => {
+              msg.respondido = true;
+              enviar('/' + acao + ' #' + convite[1]);
+              renderizar();
+            }));
+          }
+          texto.append(el('br'), botoes);
+        }
+        linha.append(texto);
+      }
+    }
+    return linha;
+  }));
+  if (noFim) lista.scrollTop = lista.scrollHeight;
+}
+</script>
+</body>
+</html>
