@@ -78,8 +78,8 @@
       <div id="mensagens" class="flex-1 overflow-y-auto px-4 py-3 space-y-1"></div>
 
       <form id="formMensagem" class="flex border-t border-neutral-900">
-        <button type="button" id="btnImagem" class="px-4 border-r border-neutral-900 hover:bg-neutral-100">Imagem</button>
-        <input type="file" id="arquivoImagem" accept="image/png,image/jpeg,image/webp" class="hidden">
+        <button type="button" id="btnArquivo" class="px-4 border-r border-neutral-900 hover:bg-neutral-100">Arquivo</button>
+        <input type="file" id="escolherArquivo" accept="image/png,image/jpeg,image/webp,audio/mpeg,audio/wav,video/mp4,.mp3,.wav,.mp4" class="hidden">
         <input id="campoMensagem" autocomplete="off" maxlength="2000" class="flex-1 px-4 py-3 outline-none">
         <button class="px-6 border-l border-neutral-900 hover:bg-neutral-100">Enviar</button>
       </form>
@@ -208,8 +208,8 @@ function abrir(chave) {
 // ---------- Mensagens que chegam do servidor ----------
 function receber(msg) {
   let m;
-  if ((m = msg.match(/^\[IMAGEM\] (\S+) (\S+) (\S+)$/))) {
-    adicionar(m[1], { de: m[2], imagem: '/arquivo?n=' + m[3] });
+  if ((m = msg.match(/^\[ARQUIVO\] (\S+) (\S+) (imagem|audio|video) (\S+) (.+)$/))) {
+    adicionar(m[1], { de: m[2], arquivo: { tipo: m[3], url: '/arquivo?n=' + m[4], nome: m[5] } });
   } else if ((m = msg.match(/^\[DM de @(\S+)\]: ([\s\S]*)$/))) {
     adicionar('@' + m[1], { de: m[1], texto: m[2] });
   } else if ((m = msg.match(/^\[Para @(\S+)\]: ([\s\S]*)$/))) {
@@ -271,16 +271,16 @@ $('formMensagem').addEventListener('submit', (e) => {
   if (comando in digitados) digitados[comando]++;
   // Comandos vão como estão (completando o grupo, se preciso).
   // "@bia oi" e "#grupo oi" vão direto, de qualquer conversa. O resto vai para a conversa aberta.
-  if (/^\/enviarimg(\s|$)/i.test(texto)) enviarImagemDoDisco(texto);
+  if (/^\/(enviararq|enviarimg)(\s|$)/i.test(texto)) enviarArquivoDoDisco(texto);
   else if (texto.startsWith('/')) enviar(completarComando(texto));
   else if (atual === 'servidor' || /^[@#]\S+ \S/.test(texto)) enviar(texto);
   else enviar(atual + ' ' + texto);
 });
 
-// "/enviarimg caminho" envia para a conversa aberta; "/enviarimg #grupo caminho" ou "@usuario caminho" para outra.
+// "/enviararq caminho" envia para a conversa aberta; "/enviararq #grupo caminho" ou "@usuario caminho" para outra.
 // Quem lê o arquivo do disco é o ClienteWeb (o navegador não consegue abrir um arquivo pelo caminho).
-async function enviarImagemDoDisco(texto) {
-  let caminho = texto.replace(/^\/enviarimg\s*/i, '');
+async function enviarArquivoDoDisco(texto) {
+  let caminho = texto.replace(/^\/(enviararq|enviarimg)\s*/i, '');
   let destino = atual;
   const m = caminho.match(/^([@#]\S+)\s+(.+)$/);
   if (m) {
@@ -288,13 +288,16 @@ async function enviarImagemDoDisco(texto) {
     caminho = m[2];
   }
   if (!caminho || destino === 'servidor') {
-    adicionar(atual, { sistema: true, texto: 'Use: /enviarimg caminho (dentro de um grupo ou DM) ou /enviarimg #grupo caminho' });
+    adicionar(atual, { sistema: true, texto: 'Use: /enviararq caminho (dentro de um grupo ou DM) ou /enviararq #grupo caminho' });
     renderizar();
     return;
   }
-  const r = await fetch('/enviarimg?id=' + sessao + '&destino=' + encodeURIComponent(destino), { method: 'POST', body: caminho });
+  const r = await fetch('/enviararq?id=' + sessao + '&destino=' + encodeURIComponent(destino), { method: 'POST', body: caminho });
   const resposta = await r.text();
-  if (r.ok) adicionar(destino, { de: meuNick, imagem: '/arquivo?n=' + resposta });
+  if (r.ok) {
+    const [tipo, id] = resposta.split(' '); // resposta: "<tipo> <id>"
+    adicionar(destino, { de: meuNick, arquivo: { tipo, url: '/arquivo?n=' + id, nome: caminho.split(/[\\/]/).pop() } });
+  }
   else adicionar(atual, { sistema: true, texto: resposta });
   renderizar();
 }
@@ -332,21 +335,45 @@ $('formGrupo').addEventListener('submit', (e) => {
 
 $('btnSair').addEventListener('click', () => enviar('/q'));
 
-// Imagem: o ClienteWeb divide em partes e envia em segundo plano; aqui ela já aparece na hora
-$('btnImagem').addEventListener('click', () => $('arquivoImagem').click());
-$('arquivoImagem').addEventListener('change', async (e) => {
+// Arquivo (imagem, áudio ou vídeo): o ClienteWeb divide em partes e envia em segundo plano; aqui ele já aparece na hora
+$('btnArquivo').addEventListener('click', () => $('escolherArquivo').click());
+$('escolherArquivo').addEventListener('change', async (e) => {
   const arquivo = e.target.files[0];
   e.target.value = '';
   if (!arquivo || atual === 'servidor') return;
   const destino = atual;
-  const url = '/imagem?id=' + sessao + '&destino=' + encodeURIComponent(destino) + '&nome=' + encodeURIComponent(arquivo.name);
+  const url = '/anexar?id=' + sessao + '&destino=' + encodeURIComponent(destino) + '&nome=' + encodeURIComponent(arquivo.name);
   const r = await fetch(url, { method: 'POST', body: arquivo });
-  if (r.ok) adicionar(destino, { de: meuNick, imagem: URL.createObjectURL(arquivo) });
-  else adicionar(destino, { sistema: true, texto: await r.text() });
+  const resposta = await r.text(); // se deu certo, o tipo: imagem, audio ou video
+  if (r.ok) adicionar(destino, { de: meuNick, arquivo: { tipo: resposta, url: URL.createObjectURL(arquivo), nome: arquivo.name } });
+  else adicionar(destino, { sistema: true, texto: resposta });
   renderizar();
 });
 
 // ---------- Tela ----------
+// Imagem: miniatura (clique abre inteira numa aba nova). Áudio e vídeo: o player do próprio navegador.
+function mostrarArquivo(arquivo, aoCarregar) {
+  const caixa = el('span', 'flex flex-col gap-1 items-start');
+  if (arquivo.tipo === 'imagem') {
+    const link = el('a');
+    link.href = arquivo.url;
+    link.target = '_blank';
+    const img = el('img', 'max-h-60 max-w-xs border border-neutral-300');
+    img.src = arquivo.url;
+    img.addEventListener('load', aoCarregar);
+    link.append(img);
+    caixa.append(link);
+  } else {
+    const player = el(arquivo.tipo === 'audio' ? 'audio' : 'video', arquivo.tipo === 'video' ? 'max-h-60 max-w-sm border border-neutral-300' : 'w-80');
+    player.controls = true;
+    player.preload = 'metadata';
+    player.src = arquivo.url;
+    player.addEventListener('loadedmetadata', aoCarregar);
+    caixa.append(player, el('span', 'text-xs text-neutral-500', arquivo.nome));
+  }
+  return caixa;
+}
+
 function itemLista(rotulo, chave, opcoes = {}) {
   const li = el('li');
   const ativo = chave === atual;
@@ -417,7 +444,7 @@ function renderizarConversa() {
     $('campoMensagem').placeholder = 'Mensagem para ' + atual;
   }
   $('infoConversa').textContent = info;
-  $('btnImagem').classList.toggle('hidden', atual === 'servidor');
+  $('btnArquivo').classList.toggle('hidden', atual === 'servidor');
   $('acoesConversa').replaceChildren(...acoes);
 
   // Desce até a última mensagem
@@ -433,18 +460,10 @@ function renderizarConversa() {
       linha.append(el('span', 'col-span-2 text-neutral-500 whitespace-pre-wrap break-words' + mono, msg.texto));
     } else {
       linha.append(el('span', 'font-semibold truncate', msg.de));
-      if (msg.imagem) {
-        // Miniatura: clique abre a imagem inteira numa aba nova
-        const link = el('a');
-        link.href = msg.imagem;
-        link.target = '_blank';
-        const img = el('img', 'max-h-60 max-w-xs border border-neutral-300');
-        img.src = msg.imagem;
-        img.addEventListener('load', () => { if (noFim) lista.scrollTop = lista.scrollHeight; });
-        link.append(img);
-        const caixa = el('span');
-        caixa.append(link);
-        linha.append(caixa);
+      if (msg.arquivo) {
+        // O elemento é criado uma vez e reaproveitado: assim o áudio/vídeo não para quando chega outra mensagem
+        if (!msg.elemento) msg.elemento = mostrarArquivo(msg.arquivo, () => lista.scrollTop = lista.scrollHeight);
+        linha.append(msg.elemento);
       } else {
         const texto = el('span', 'whitespace-pre-wrap break-words', msg.texto);
         // Convite recebido na DM: botões para aceitar ou recusar
