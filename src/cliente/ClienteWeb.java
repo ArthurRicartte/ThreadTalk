@@ -9,13 +9,13 @@ import java.net.Socket;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /* Interface web do ThreadTalk (página em src/cliente/web/index.html).
  * O navegador não consegue abrir um socket TCP, então esta classe faz a ponte:
@@ -42,9 +42,9 @@ public class ClienteWeb {
     // Várias threads acessam ao mesmo tempo, por isso ConcurrentHashMap
     private static final ConcurrentHashMap<String, Sessao> sessoes = new ConcurrentHashMap<>();
 
-    // Imagens recebidas que a página pode mostrar: número -> arquivo salvo
+    // Imagens que a página pode mostrar: id -> arquivo salvo.
+    // O id é um UUID (nunca repete), senão o navegador mostra do cache uma imagem antiga com o mesmo id
     private static final ConcurrentHashMap<String, Path> imagens = new ConcurrentHashMap<>();
-    private static final AtomicInteger proximaImagem = new AtomicInteger();
 
     public static void main(String[] args) throws IOException {
         int portaWeb = 8080;
@@ -60,6 +60,7 @@ public class ClienteWeb {
         http.createContext("/eventos", ClienteWeb::eventos);
         http.createContext("/enviar", ClienteWeb::enviar);
         http.createContext("/imagem", ClienteWeb::enviarImagem);
+        http.createContext("/enviarimg", ClienteWeb::enviarImagemDoDisco);
         http.createContext("/arquivo", ClienteWeb::arquivo);
         http.start();
 
@@ -150,13 +151,13 @@ public class ClienteWeb {
                 String msg = s.in.readUTF();
 
                 // Partes de imagem não vão para o navegador: quando a imagem fica pronta, manda só o aviso
-                // [IMAGEM] <conversa> <remetente> <número>
+                // [IMAGEM] <conversa> <remetente> <id>
                 if (RecebedorImagem.ehImagem(msg)) {
                     RecebedorImagem.Imagem imagem = s.recebedor.receber(msg);
                     if (imagem == null) continue;
-                    String numero = String.valueOf(proximaImagem.incrementAndGet());
-                    imagens.put(numero, imagem.arquivo());
-                    msg = "[IMAGEM] " + imagem.conversa() + " " + imagem.remetente() + " " + numero;
+                    String idImagem = UUID.randomUUID().toString();
+                    imagens.put(idImagem, imagem.arquivo());
+                    msg = "[IMAGEM] " + imagem.conversa() + " " + imagem.remetente() + " " + idImagem;
                 }
 
                 // Formato do navegador: cada linha começa com "data: " e termina com uma linha em branco
@@ -226,6 +227,42 @@ public class ClienteWeb {
         responder(ex, 204, null);
     }
 
+    // POST /enviarimg?destino=... (corpo = caminho do arquivo nesta máquina) -> lê o arquivo e envia, igual ao terminal.
+    // Responde o id da imagem, para a página mostrar a miniatura.
+    private static void enviarImagemDoDisco(HttpExchange ex) throws IOException {
+        Sessao s = sessoes.get(lerParametro(ex, "id"));
+        if (s == null) {
+            responder(ex, 404, "Sessão não encontrada.");
+            return;
+        }
+        Path arquivo;
+        try {
+            arquivo = Path.of(lerCorpo(ex).trim()).toAbsolutePath();
+        } catch (InvalidPathException e) {
+            responder(ex, 400, "Caminho inválido.");
+            return;
+        }
+        if (!Files.isRegularFile(arquivo)) {
+            responder(ex, 400, "Arquivo não encontrado: " + arquivo);
+            return;
+        }
+        if (Files.size(arquivo) > EnviadorImagem.TAMANHO_MAXIMO) {
+            responder(ex, 400, "Imagem muito grande (máximo 10 MB).");
+            return;
+        }
+        byte[] dados = Files.readAllBytes(arquivo);
+        String destino = lerParametro(ex, "destino");
+        String erro = EnviadorImagem.validar(destino, dados);
+        if (erro != null) {
+            responder(ex, 400, erro);
+            return;
+        }
+        EnviadorImagem.enviarEmSegundoPlano(s.out, destino, arquivo.getFileName().toString(), dados);
+        String idImagem = UUID.randomUUID().toString();
+        imagens.put(idImagem, arquivo);
+        responder(ex, 200, idImagem);
+    }
+
     // GET /arquivo?n=... -> devolve uma imagem recebida
     private static void arquivo(HttpExchange ex) throws IOException {
         Path arquivo = imagens.get(lerParametro(ex, "n"));
@@ -234,8 +271,9 @@ public class ClienteWeb {
             return;
         }
         byte[] dados = Files.readAllBytes(arquivo);
-        boolean png = arquivo.toString().toLowerCase().endsWith(".png");
-        ex.getResponseHeaders().set("Content-Type", png ? "image/png" : "image/jpeg");
+        String nome = arquivo.toString().toLowerCase();
+        String tipo = nome.endsWith(".png") ? "image/png" : nome.endsWith(".webp") ? "image/webp" : "image/jpeg";
+        ex.getResponseHeaders().set("Content-Type", tipo);
         ex.getResponseHeaders().set("Cache-Control", "max-age=3600");
         ex.sendResponseHeaders(200, dados.length);
         try (OutputStream corpo = ex.getResponseBody()) {
@@ -245,10 +283,11 @@ public class ClienteWeb {
 
     // ---------- Auxiliares ----------
 
-    // Lê a página de src/ e, se não achar, da pasta das classes compiladas
+    // Lê a página de src/ (rodando da pasta do projeto ou da pasta de cima) e, se não achar, da pasta das classes compiladas
     private static byte[] lerPagina() throws IOException {
-        Path arquivo = Path.of("src", "cliente", "web", "index.html");
-        if (Files.exists(arquivo)) return Files.readAllBytes(arquivo);
+        for (Path arquivo : new Path[]{Path.of("src/cliente/web/index.html"), Path.of("ThreadTalk/src/cliente/web/index.html")}) {
+            if (Files.exists(arquivo)) return Files.readAllBytes(arquivo);
+        }
 
         try (InputStream recurso = ClienteWeb.class.getResourceAsStream("web/index.html")) {
             return recurso != null ? recurso.readAllBytes() : null;

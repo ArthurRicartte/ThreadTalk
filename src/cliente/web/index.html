@@ -79,7 +79,7 @@
 
       <form id="formMensagem" class="flex border-t border-neutral-900">
         <button type="button" id="btnImagem" class="px-4 border-r border-neutral-900 hover:bg-neutral-100">Imagem</button>
-        <input type="file" id="arquivoImagem" accept="image/png,image/jpeg" class="hidden">
+        <input type="file" id="arquivoImagem" accept="image/png,image/jpeg,image/webp" class="hidden">
         <input id="campoMensagem" autocomplete="off" maxlength="2000" class="flex-1 px-4 py-3 outline-none">
         <button class="px-6 border-l border-neutral-900 hover:bg-neutral-100">Enviar</button>
       </form>
@@ -208,12 +208,14 @@ function abrir(chave) {
 // ---------- Mensagens que chegam do servidor ----------
 function receber(msg) {
   let m;
-  if ((m = msg.match(/^\[IMAGEM\] (\S+) (\S+) (\d+)$/))) {
+  if ((m = msg.match(/^\[IMAGEM\] (\S+) (\S+) (\S+)$/))) {
     adicionar(m[1], { de: m[2], imagem: '/arquivo?n=' + m[3] });
   } else if ((m = msg.match(/^\[DM de @(\S+)\]: ([\s\S]*)$/))) {
     adicionar('@' + m[1], { de: m[1], texto: m[2] });
   } else if ((m = msg.match(/^\[Para @(\S+)\]: ([\s\S]*)$/))) {
     adicionar('@' + m[1], { de: meuNick, texto: m[2] });
+    // Enviada de outra conversa: mostra um aviso onde o usuário está
+    if (atual !== '@' + m[1]) adicionar(atual, { sistema: true, texto: 'para @' + m[1] + ': ' + m[2] });
   } else if ((m = msg.match(/^\[#([^\]\s]+)\] Membros:([\s\S]*)$/))) {
     const nomes = [...m[2].matchAll(/- @(\S+)( \(\S+\))?/g)].map((x) => x[1] + (x[2] || ''));
     adicionar('#' + m[1], { sistema: true, texto: 'Membros: ' + nomes.join(', ') });
@@ -267,11 +269,35 @@ $('formMensagem').addEventListener('submit', (e) => {
   $('campoMensagem').value = '';
   const comando = texto.toLowerCase();
   if (comando in digitados) digitados[comando]++;
-  // Comandos vão como estão (completando o grupo, se preciso); nas conversas coloca #grupo ou @usuario na frente
-  if (texto.startsWith('/')) enviar(completarComando(texto));
-  else if (atual === 'servidor') enviar(texto);
+  // Comandos vão como estão (completando o grupo, se preciso).
+  // "@bia oi" e "#grupo oi" vão direto, de qualquer conversa. O resto vai para a conversa aberta.
+  if (/^\/enviarimg(\s|$)/i.test(texto)) enviarImagemDoDisco(texto);
+  else if (texto.startsWith('/')) enviar(completarComando(texto));
+  else if (atual === 'servidor' || /^[@#]\S+ \S/.test(texto)) enviar(texto);
   else enviar(atual + ' ' + texto);
 });
+
+// "/enviarimg caminho" envia para a conversa aberta; "/enviarimg #grupo caminho" ou "@usuario caminho" para outra.
+// Quem lê o arquivo do disco é o ClienteWeb (o navegador não consegue abrir um arquivo pelo caminho).
+async function enviarImagemDoDisco(texto) {
+  let caminho = texto.replace(/^\/enviarimg\s*/i, '');
+  let destino = atual;
+  const m = caminho.match(/^([@#]\S+)\s+(.+)$/);
+  if (m) {
+    destino = m[1];
+    caminho = m[2];
+  }
+  if (!caminho || destino === 'servidor') {
+    adicionar(atual, { sistema: true, texto: 'Use: /enviarimg caminho (dentro de um grupo ou DM) ou /enviarimg #grupo caminho' });
+    renderizar();
+    return;
+  }
+  const r = await fetch('/enviarimg?id=' + sessao + '&destino=' + encodeURIComponent(destino), { method: 'POST', body: caminho });
+  const resposta = await r.text();
+  if (r.ok) adicionar(destino, { de: meuNick, imagem: '/arquivo?n=' + resposta });
+  else adicionar(atual, { sistema: true, texto: resposta });
+  renderizar();
+}
 
 // Completa o que já se sabe pela conversa aberta:
 //  - no grupo: "/convidar bia" vira "/convidar #pcd bia"; "/membros" e "/sair" usam o grupo aberto

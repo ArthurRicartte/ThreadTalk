@@ -108,7 +108,7 @@ public class ClientHandler implements Runnable {
                             + "\n  /sairgrupo <grupo>   - sai de um grupo (ou /sair)"
                             + "\n  /membros <grupo>     - lista os membros de um grupo"
                             + "\n  /grupos              - lista os grupos existentes"
-                            + "\n  /enviarimg <#grupo|@usuario> <arquivo> - envia uma imagem PNG/JPEG (terminal)"
+                            + "\n  /enviarimg <#grupo|@usuario> <arquivo> - envia uma imagem PNG/JPEG/WebP"
                             + "\n  /q                   - sai do chat";
 
                     fila.enviar(ajuda);

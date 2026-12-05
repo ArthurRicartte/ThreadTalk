@@ -23,15 +23,17 @@ public class EnviadorImagem {
         if (!destino.startsWith("#") && !destino.startsWith("@")) return "Destino inválido. Use #grupo ou @usuario.";
         if (dados.length == 0) return "Arquivo vazio.";
         if (dados.length > TAMANHO_MAXIMO) return "Imagem muito grande (máximo 10 MB).";
-        if (!ehPngOuJpeg(dados)) return "Só é possível enviar imagens PNG ou JPEG.";
+        if (!ehImagemAceita(dados)) return "Só é possível enviar imagens PNG, JPEG ou WebP.";
         return null;
     }
 
     // Confere os primeiros bytes do arquivo (não confia só na extensão)
-    public static boolean ehPngOuJpeg(byte[] inicio) {
+    public static boolean ehImagemAceita(byte[] inicio) {
         boolean png = inicio.length >= 4 && (inicio[0] & 0xFF) == 0x89 && inicio[1] == 'P' && inicio[2] == 'N' && inicio[3] == 'G';
         boolean jpeg = inicio.length >= 3 && (inicio[0] & 0xFF) == 0xFF && (inicio[1] & 0xFF) == 0xD8 && (inicio[2] & 0xFF) == 0xFF;
-        return png || jpeg;
+        boolean webp = inicio.length >= 12 && inicio[0] == 'R' && inicio[1] == 'I' && inicio[2] == 'F' && inicio[3] == 'F'
+                && inicio[8] == 'W' && inicio[9] == 'E' && inicio[10] == 'B' && inicio[11] == 'P';
+        return png || jpeg || webp;
     }
 
     // Começa o envio numa Virtual Thread e volta na hora

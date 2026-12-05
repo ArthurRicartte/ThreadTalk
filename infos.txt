@@ -122,7 +122,7 @@ Após conectar pela janela inicial, digite os comandos abaixo no console:
   Exemplo: /criar pcd   depois   /convidar #pcd joao   e o joao responde /aceitar #pcd
 
 
-* Enviar imagem (PNG ou JPEG, até 10 MB):
+* Enviar imagem (PNG, JPEG ou WebP, até 10 MB):
 
   /enviarimg #grupo caminho/da/imagem.png
   /enviarimg @usuario caminho/da/imagem.jpg
@@ -148,7 +148,9 @@ Com o servidor rodando, execute a classe:
 
    - Cada aba do navegador é um usuário diferente.
 
-   - Para mandar imagem, abra um grupo ou uma conversa e clique em "Imagem".
+   - Para mandar imagem, abra um grupo ou uma conversa e clique em "Imagem",
+     ou digite /enviarimg caminho/da/imagem.jpg (vai para a conversa aberta).
+     O caminho é relativo à pasta onde o ClienteWeb foi iniciado.
 
    - A página completa o que já sabe pela conversa aberta:
      dentro de um grupo: /convidar joao, /remover joao, /admin joao, /membros, /sair

@@ -104,14 +104,14 @@ public class RecebedorImagem {
 
     private static boolean comecaComoImagem(Path arquivo) throws IOException {
         try (InputStream in = Files.newInputStream(arquivo)) {
-            return EnviadorImagem.ehPngOuJpeg(in.readNBytes(4));
+            return EnviadorImagem.ehImagemAceita(in.readNBytes(12));
         }
     }
 
     // Nome do arquivo sem caracteres perigosos e sem sobrescrever outro: foto.png, foto (1).png, ...
     private static Path nomeLivre(String nome) {
         nome = nome.replaceAll("[^A-Za-z0-9._-]", "_");
-        if (!nome.matches("(?i).+\\.(png|jpe?g)")) nome = nome + ".png";
+        if (!nome.matches("(?i).+\\.(png|jpe?g|webp)")) nome = nome + ".png";
         int ponto = nome.lastIndexOf('.');
         String base = nome.substring(0, ponto);
         String extensao = nome.substring(ponto);
