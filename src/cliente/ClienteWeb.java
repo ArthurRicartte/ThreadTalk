@@ -30,7 +30,7 @@ public class ClienteWeb {
         final Socket socket;
         final DataInputStream in;
         final DataOutputStream out;
-        final RecebedorImagem recebedor = new RecebedorImagem();
+        final RecebedorArquivo recebedor = new RecebedorArquivo();
 
         Sessao(Socket socket, DataInputStream in, DataOutputStream out) {
             this.socket = socket;
@@ -42,9 +42,9 @@ public class ClienteWeb {
     // Várias threads acessam ao mesmo tempo, por isso ConcurrentHashMap
     private static final ConcurrentHashMap<String, Sessao> sessoes = new ConcurrentHashMap<>();
 
-    // Imagens que a página pode mostrar: id -> arquivo salvo.
-    // O id é um UUID (nunca repete), senão o navegador mostra do cache uma imagem antiga com o mesmo id
-    private static final ConcurrentHashMap<String, Path> imagens = new ConcurrentHashMap<>();
+    // Arquivos (imagem, áudio, vídeo) que a página pode mostrar: id -> arquivo salvo.
+    // O id é um UUID (nunca repete), senão o navegador mostra do cache um arquivo antigo com o mesmo id
+    private static final ConcurrentHashMap<String, Path> arquivos = new ConcurrentHashMap<>();
 
     public static void main(String[] args) throws IOException {
         int portaWeb = 8080;
@@ -59,8 +59,8 @@ public class ClienteWeb {
         http.createContext("/conectar", ClienteWeb::conectar);
         http.createContext("/eventos", ClienteWeb::eventos);
         http.createContext("/enviar", ClienteWeb::enviar);
-        http.createContext("/imagem", ClienteWeb::enviarImagem);
-        http.createContext("/enviarimg", ClienteWeb::enviarImagemDoDisco);
+        http.createContext("/anexar", ClienteWeb::anexar);
+        http.createContext("/enviararq", ClienteWeb::enviarArquivoDoDisco);
         http.createContext("/arquivo", ClienteWeb::arquivo);
         http.start();
 
@@ -150,14 +150,15 @@ public class ClienteWeb {
             while (true) {
                 String msg = s.in.readUTF();
 
-                // Partes de imagem não vão para o navegador: quando a imagem fica pronta, manda só o aviso
-                // [IMAGEM] <conversa> <remetente> <id>
-                if (RecebedorImagem.ehImagem(msg)) {
-                    RecebedorImagem.Imagem imagem = s.recebedor.receber(msg);
-                    if (imagem == null) continue;
-                    String idImagem = UUID.randomUUID().toString();
-                    imagens.put(idImagem, imagem.arquivo());
-                    msg = "[IMAGEM] " + imagem.conversa() + " " + imagem.remetente() + " " + idImagem;
+                // Partes de arquivo não vão para o navegador: quando o arquivo fica pronto, manda só o aviso
+                // [ARQUIVO] <conversa> <remetente> <tipo> <id> <nome>
+                if (RecebedorArquivo.ehArquivo(msg)) {
+                    RecebedorArquivo.Arquivo arquivo = s.recebedor.receber(msg);
+                    if (arquivo == null) continue;
+                    String idArquivo = UUID.randomUUID().toString();
+                    arquivos.put(idArquivo, arquivo.caminho());
+                    msg = "[ARQUIVO] " + arquivo.conversa() + " " + arquivo.remetente() + " " + arquivo.tipo()
+                            + " " + idArquivo + " " + arquivo.caminho().getFileName();
                 }
 
                 // Formato do navegador: cada linha começa com "data: " e termina com uma linha em branco
@@ -205,8 +206,9 @@ public class ClienteWeb {
         }
     }
 
-    // POST /imagem?destino=... -> envia a imagem (corpo = bytes do arquivo) em segundo plano
-    private static void enviarImagem(HttpExchange ex) throws IOException {
+    // POST /anexar?destino=... -> envia o arquivo escolhido no navegador (corpo = bytes do arquivo) em segundo plano.
+    // Responde o tipo (imagem, audio ou video), para a página mostrar na hora.
+    private static void anexar(HttpExchange ex) throws IOException {
         Sessao s = sessoes.get(lerParametro(ex, "id"));
         if (s == null) {
             responder(ex, 404, "Sessão não encontrada.");
@@ -215,21 +217,21 @@ public class ClienteWeb {
 
         byte[] dados;
         try (InputStream corpo = ex.getRequestBody()) {
-            dados = corpo.readNBytes(EnviadorImagem.TAMANHO_MAXIMO + 1); // lê no máximo 1 byte além do limite
+            dados = corpo.readNBytes(EnviadorArquivo.TAMANHO_MAXIMO + 1); // lê no máximo 1 byte além do limite
         }
         String destino = lerParametro(ex, "destino");
-        String erro = EnviadorImagem.validar(destino, dados);
+        String erro = EnviadorArquivo.validar(destino, dados);
         if (erro != null) {
             responder(ex, 400, erro);
             return;
         }
-        EnviadorImagem.enviarEmSegundoPlano(s.out, destino, lerParametro(ex, "nome"), dados);
-        responder(ex, 204, null);
+        EnviadorArquivo.enviarEmSegundoPlano(s.out, destino, lerParametro(ex, "nome"), dados);
+        responder(ex, 200, EnviadorArquivo.tipo(EnviadorArquivo.extensao(dados)));
     }
 
-    // POST /enviarimg?destino=... (corpo = caminho do arquivo nesta máquina) -> lê o arquivo e envia, igual ao terminal.
-    // Responde o id da imagem, para a página mostrar a miniatura.
-    private static void enviarImagemDoDisco(HttpExchange ex) throws IOException {
+    // POST /enviararq?destino=... (corpo = caminho do arquivo nesta máquina) -> lê o arquivo e envia, igual ao terminal.
+    // Responde "<tipo> <id>", para a página mostrar o arquivo na conversa.
+    private static void enviarArquivoDoDisco(HttpExchange ex) throws IOException {
         Sessao s = sessoes.get(lerParametro(ex, "id"));
         if (s == null) {
             responder(ex, 404, "Sessão não encontrada.");
@@ -246,39 +248,84 @@ public class ClienteWeb {
             responder(ex, 400, "Arquivo não encontrado: " + arquivo);
             return;
         }
-        if (Files.size(arquivo) > EnviadorImagem.TAMANHO_MAXIMO) {
-            responder(ex, 400, "Imagem muito grande (máximo 10 MB).");
+        if (Files.size(arquivo) > EnviadorArquivo.TAMANHO_MAXIMO) {
+            responder(ex, 400, "Arquivo muito grande (máximo 50 MB).");
             return;
         }
         byte[] dados = Files.readAllBytes(arquivo);
         String destino = lerParametro(ex, "destino");
-        String erro = EnviadorImagem.validar(destino, dados);
+        String erro = EnviadorArquivo.validar(destino, dados);
         if (erro != null) {
             responder(ex, 400, erro);
             return;
         }
-        EnviadorImagem.enviarEmSegundoPlano(s.out, destino, arquivo.getFileName().toString(), dados);
-        String idImagem = UUID.randomUUID().toString();
-        imagens.put(idImagem, arquivo);
-        responder(ex, 200, idImagem);
+        EnviadorArquivo.enviarEmSegundoPlano(s.out, destino, arquivo.getFileName().toString(), dados);
+        String idArquivo = UUID.randomUUID().toString();
+        arquivos.put(idArquivo, arquivo);
+        responder(ex, 200, EnviadorArquivo.tipo(EnviadorArquivo.extensao(dados)) + " " + idArquivo);
     }
 
-    // GET /arquivo?n=... -> devolve uma imagem recebida
+    // GET /arquivo?n=... -> devolve um arquivo recebido ou enviado.
+    // O player de áudio/vídeo pode pedir só um pedaço (cabeçalho Range), por exemplo ao pular para o meio da música.
     private static void arquivo(HttpExchange ex) throws IOException {
-        Path arquivo = imagens.get(lerParametro(ex, "n"));
+        Path arquivo = arquivos.get(lerParametro(ex, "n"));
         if (arquivo == null || !Files.exists(arquivo)) {
-            responder(ex, 404, "Imagem não encontrada.");
+            responder(ex, 404, "Arquivo não encontrado.");
             return;
         }
-        byte[] dados = Files.readAllBytes(arquivo);
-        String nome = arquivo.toString().toLowerCase();
-        String tipo = nome.endsWith(".png") ? "image/png" : nome.endsWith(".webp") ? "image/webp" : "image/jpeg";
-        ex.getResponseHeaders().set("Content-Type", tipo);
-        ex.getResponseHeaders().set("Cache-Control", "max-age=3600");
-        ex.sendResponseHeaders(200, dados.length);
-        try (OutputStream corpo = ex.getResponseBody()) {
-            corpo.write(dados);
+        long tamanho = Files.size(arquivo);
+        long inicio = 0, fim = tamanho - 1;
+        int status = 200;
+
+        // Range: "bytes=inicio-" ou "bytes=inicio-fim"
+        String range = ex.getRequestHeaders().getFirst("Range");
+        if (range != null && range.matches("bytes=\\d+-\\d*")) {
+            String[] partes = range.substring(6).split("-", -1);
+            inicio = Long.parseLong(partes[0]);
+            if (!partes[1].isEmpty()) fim = Math.min(Long.parseLong(partes[1]), tamanho - 1);
+            if (inicio > fim) {
+                ex.getResponseHeaders().set("Content-Range", "bytes */" + tamanho);
+                responder(ex, 416, null);
+                return;
+            }
+            status = 206;
+            ex.getResponseHeaders().set("Content-Range", "bytes " + inicio + "-" + fim + "/" + tamanho);
         }
+
+        ex.getResponseHeaders().set("Content-Type", tipoConteudo(arquivo));
+        ex.getResponseHeaders().set("Accept-Ranges", "bytes");
+        ex.getResponseHeaders().set("Cache-Control", "max-age=3600");
+        ex.sendResponseHeaders(status, fim - inicio + 1);
+        try (InputStream in = Files.newInputStream(arquivo); OutputStream corpo = ex.getResponseBody()) {
+            in.skipNBytes(inicio);
+            byte[] buffer = new byte[64 * 1024];
+            long faltam = fim - inicio + 1;
+            while (faltam > 0) {
+                int lidos = in.read(buffer, 0, (int) Math.min(buffer.length, faltam));
+                if (lidos < 0) break;
+                corpo.write(buffer, 0, lidos);
+                faltam -= lidos;
+            }
+        } catch (IOException e) {
+            // O navegador cancelou (ex.: o player pulou para outro ponto)
+        }
+    }
+
+    // Content-Type pelo formato real (primeiros bytes), não pelo nome
+    private static String tipoConteudo(Path arquivo) throws IOException {
+        String extensao;
+        try (InputStream in = Files.newInputStream(arquivo)) {
+            extensao = EnviadorArquivo.extensao(in.readNBytes(12));
+        }
+        if (extensao == null) return "application/octet-stream";
+        return switch (extensao) {
+            case ".png" -> "image/png";
+            case ".jpg" -> "image/jpeg";
+            case ".webp" -> "image/webp";
+            case ".mp3" -> "audio/mpeg";
+            case ".wav" -> "audio/wav";
+            default -> "video/mp4";
+        };
     }
 
     // ---------- Auxiliares ----------

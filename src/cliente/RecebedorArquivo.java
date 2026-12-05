@@ -10,18 +10,18 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 
-/* Junta as partes das imagens recebidas e salva em ~/Downloads/ThreadTalk (Fase 3).
+/* Junta as partes dos arquivos recebidos (imagem, áudio ou vídeo) e salva em ~/Downloads/ThreadTalk.
  * Cada conexão tem o seu, usado só pela thread que lê do servidor.
  */
-public class RecebedorImagem {
+public class RecebedorArquivo {
     public static final Path PASTA = Path.of(System.getProperty("user.home"), "Downloads", "ThreadTalk");
-    private static final int MAX_PARTES = 400;
+    private static final int MAX_PARTES = 1800; // ~50 MB com partes de 30 KB
 
-    // Imagem completa: em qual conversa apareceu, quem mandou e onde foi salva
-    public record Imagem(String conversa, String remetente, Path arquivo) {
+    // Arquivo completo: em qual conversa apareceu, quem mandou, onde foi salvo e o tipo (imagem, audio ou video)
+    public record Arquivo(String conversa, String remetente, Path caminho, String tipo) {
     }
 
-    // Imagem que ainda está chegando
+    // Arquivo que ainda está chegando
     private static class Recebendo {
         String conversa, remetente, nome;
         int partes;
@@ -32,15 +32,15 @@ public class RecebedorImagem {
 
     private final Map<String, Recebendo> recebendo = new HashMap<>();
 
-    public static boolean ehImagem(String msg) {
-        return msg.startsWith("[IMG] ") || msg.startsWith("[PARTE] ");
+    public static boolean ehArquivo(String msg) {
+        return msg.startsWith("[ARQ] ") || msg.startsWith("[PARTE] ");
     }
 
-    // Trata uma mensagem [IMG] ou [PARTE]. Retorna a imagem quando a última parte chega, senão null.
-    public Imagem receber(String msg) {
+    // Trata uma mensagem [ARQ] ou [PARTE]. Retorna o arquivo quando a última parte chega, senão null.
+    public Arquivo receber(String msg) {
         try {
-            if (msg.startsWith("[IMG] ")) {
-                // [IMG] <conversa> <remetente> <id> <partes> <nome>
+            if (msg.startsWith("[ARQ] ")) {
+                // [ARQ] <conversa> <remetente> <id> <partes> <nome>
                 String[] p = msg.split(" ", 6);
                 Recebendo r = new Recebendo();
                 r.conversa = p[1];
@@ -52,8 +52,8 @@ public class RecebedorImagem {
                 Files.createDirectories(PASTA);
                 r.temporario = Files.createTempFile(PASTA, "recebendo-", ".parcial");
                 r.arquivo = Files.newOutputStream(r.temporario);
-                Recebendo antiga = recebendo.put(p[2] + " " + p[3], r);
-                if (antiga != null) descartar(antiga);
+                Recebendo antigo = recebendo.put(p[2] + " " + p[3], r);
+                if (antigo != null) descartar(antigo);
                 return null;
             }
 
@@ -61,9 +61,9 @@ public class RecebedorImagem {
             String[] p = msg.split(" ", 5);
             String chave = p[1] + " " + p[2];
             Recebendo r = recebendo.get(chave);
-            if (r == null) return null; // parte de uma imagem que não vimos começar
+            if (r == null) return null; // parte de um arquivo que não vimos começar
 
-            if (Integer.parseInt(p[3]) != r.proxima) { // parte fora de ordem: descarta a imagem
+            if (Integer.parseInt(p[3]) != r.proxima) { // parte fora de ordem: descarta o arquivo
                 recebendo.remove(chave);
                 descartar(r);
                 return null;
@@ -72,23 +72,27 @@ public class RecebedorImagem {
             r.proxima++;
             if (r.proxima < r.partes) return null;
 
-            // Chegou a última parte
+            // Chegou a última parte: confere o formato pelos primeiros bytes
             r.arquivo.close();
             recebendo.remove(chave);
-            if (!comecaComoImagem(r.temporario)) {
+            String extensao;
+            try (InputStream in = Files.newInputStream(r.temporario)) {
+                extensao = EnviadorArquivo.extensao(in.readNBytes(12));
+            }
+            if (extensao == null) {
                 Files.deleteIfExists(r.temporario);
                 return null;
             }
-            Path destino = nomeLivre(r.nome);
+            Path destino = nomeLivre(r.nome, extensao);
             Files.move(r.temporario, destino);
-            return new Imagem(r.conversa, r.remetente, destino);
+            return new Arquivo(r.conversa, r.remetente, destino, EnviadorArquivo.tipo(extensao));
 
         } catch (IOException | RuntimeException e) {
             return null; // mensagem com defeito: ignora
         }
     }
 
-    // Apaga as imagens que não terminaram de chegar (chamar quando a conexão acabar)
+    // Apaga os arquivos que não terminaram de chegar (chamar quando a conexão acabar)
     public void fechar() {
         for (Recebendo r : new ArrayList<>(recebendo.values())) descartar(r);
         recebendo.clear();
@@ -102,21 +106,14 @@ public class RecebedorImagem {
         }
     }
 
-    private static boolean comecaComoImagem(Path arquivo) throws IOException {
-        try (InputStream in = Files.newInputStream(arquivo)) {
-            return EnviadorImagem.ehImagemAceita(in.readNBytes(12));
-        }
-    }
-
-    // Nome do arquivo sem caracteres perigosos e sem sobrescrever outro: foto.png, foto (1).png, ...
-    private static Path nomeLivre(String nome) {
+    // Nome sem caracteres perigosos, com a extensão do formato real e sem sobrescrever outro: musica.mp3, musica (1).mp3, ...
+    private static Path nomeLivre(String nome, String extensao) {
         nome = nome.replaceAll("[^A-Za-z0-9._-]", "_");
-        if (!nome.matches("(?i).+\\.(png|jpe?g|webp)")) nome = nome + ".png";
         int ponto = nome.lastIndexOf('.');
-        String base = nome.substring(0, ponto);
-        String extensao = nome.substring(ponto);
+        String base = ponto > 0 ? nome.substring(0, ponto) : nome;
+        if (base.isEmpty()) base = "arquivo";
 
-        Path destino = PASTA.resolve(nome);
+        Path destino = PASTA.resolve(base + extensao);
         for (int i = 1; Files.exists(destino); i++) {
             destino = PASTA.resolve(base + " (" + i + ")" + extensao);
         }

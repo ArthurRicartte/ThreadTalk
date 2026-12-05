@@ -18,17 +18,22 @@ public class ServerListener implements Runnable {
     //Função run que vai sempre receber os inputs provenientes do server
     @Override
     public void run() {
-        RecebedorImagem recebedor = new RecebedorImagem();
+        RecebedorArquivo recebedor = new RecebedorArquivo();
         try {
             while (!Thread.currentThread().isInterrupted()) {
                 String mensagemServidor = in.readUTF();
 
-                // Partes de imagem não aparecem na tela: só o aviso quando a imagem termina de chegar
-                if (RecebedorImagem.ehImagem(mensagemServidor)) {
-                    RecebedorImagem.Imagem imagem = recebedor.receber(mensagemServidor);
-                    if (imagem == null) continue;
-                    mensagemServidor = "[" + imagem.conversa() + "] @" + imagem.remetente()
-                            + " enviou uma imagem: " + imagem.arquivo();
+                // Partes de arquivo não aparecem na tela: só o aviso quando o arquivo termina de chegar
+                if (RecebedorArquivo.ehArquivo(mensagemServidor)) {
+                    RecebedorArquivo.Arquivo arquivo = recebedor.receber(mensagemServidor);
+                    if (arquivo == null) continue;
+                    String oque = switch (arquivo.tipo()) {
+                        case "audio" -> "um áudio";
+                        case "video" -> "um vídeo";
+                        default -> "uma imagem";
+                    };
+                    mensagemServidor = "[" + arquivo.conversa() + "] @" + arquivo.remetente()
+                            + " enviou " + oque + ": " + arquivo.caminho();
                 }
 
                 System.out.println("\n" + mensagemServidor);
