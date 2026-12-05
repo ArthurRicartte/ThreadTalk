@@ -8,13 +8,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/* Teste de carga do servidor (etapa 2.3).
- *
- * Com o Servidor rodando: N clientes conectam (uma Virtual Thread por cliente), todos entram no grupo #carga
- * e cada um manda M mensagens ao mesmo tempo. Cada cliente deve receber N * M mensagens do grupo.
- * No final mostra o tempo e se alguma mensagem se perdeu.
- *
- * Argumentos opcionais: [clientes] [mensagensPorCliente] [host] [porta]   (padrão: 200 20 localhost 4444)
+/* Teste de carga (etapa 2.3). Com o Servidor rodando, N clientes entram no mesmo grupo
+ * e cada um manda M mensagens ao mesmo tempo. Cada cliente tem que receber N * M mensagens.
+ * Argumentos: [clientes] [mensagensPorCliente] [host] [porta]  (padrão: 200 20 localhost 4444)
  */
 public class TesteCarga {
 
@@ -23,7 +19,7 @@ public class TesteCarga {
         int mensagens = args.length > 1 ? Integer.parseInt(args[1]) : 20;
         String host = args.length > 2 ? args[2] : "localhost";
         int porta = args.length > 3 ? Integer.parseInt(args[3]) : 4444;
-        String grupo = "carga" + System.currentTimeMillis() % 10000; // nome novo a cada execução
+        String grupo = "carga" + System.currentTimeMillis() % 10000;
 
         System.out.println("Teste de carga: " + clientes + " clientes, " + mensagens + " mensagens cada, grupo #" + grupo);
 
@@ -31,7 +27,7 @@ public class TesteCarga {
         DataInputStream[] ins = new DataInputStream[clientes];
         DataOutputStream[] outs = new DataOutputStream[clientes];
 
-        // ---------- Fase 1: todos conectam e entram no grupo ao mesmo tempo ----------
+        // Fase 1: todos conectam e entram no grupo
         long inicio = System.currentTimeMillis();
         AtomicInteger falhasConexao = new AtomicInteger();
         List<Thread> threads = new ArrayList<>();
@@ -40,7 +36,7 @@ public class TesteCarga {
             threads.add(Thread.ofVirtual().start(() -> {
                 try {
                     Socket s = new Socket(host, porta);
-                    s.setSoTimeout(15000); // se algo travar, o teste falha em vez de esperar para sempre
+                    s.setSoTimeout(15000); // para o teste não travar para sempre
                     DataInputStream in = new DataInputStream(s.getInputStream());
                     DataOutputStream out = new DataOutputStream(s.getOutputStream());
 
@@ -49,7 +45,7 @@ public class TesteCarga {
                     out.flush();
                     in.readUTF();                  // Bem-vindo
 
-                    // O primeiro cria o grupo; os outros esperam ele existir e entram
+                    // O primeiro cria o grupo
                     if (id == 0) {
                         out.writeUTF("/criar " + grupo);
                         out.flush();
@@ -62,7 +58,7 @@ public class TesteCarga {
                     falhasConexao.incrementAndGet();
                 }
             }));
-            if (i == 0) threads.get(0).join(); // garante que o grupo foi criado antes dos outros entrarem
+            if (i == 0) threads.get(0).join(); // espera o grupo ser criado
         }
         for (Thread t : threads) t.join();
 
@@ -89,7 +85,7 @@ public class TesteCarga {
             System.exit(1);
         }
 
-        // ---------- Fase 2: todos mandam mensagens no grupo ao mesmo tempo ----------
+        // Fase 2: todos mandam mensagens ao mesmo tempo
         int esperadasPorCliente = clientes * mensagens;
         AtomicInteger recebidas = new AtomicInteger();
         AtomicInteger clientesCompletos = new AtomicInteger();
@@ -98,7 +94,7 @@ public class TesteCarga {
         threads.clear();
         for (int i = 0; i < clientes; i++) {
             final int id = i;
-            // Cada cliente tem uma thread que lê e outra que envia (como o cliente de verdade)
+            // Cada cliente tem uma thread que lê e outra que envia
             threads.add(Thread.ofVirtual().start(() -> {
                 Thread envio = Thread.ofVirtual().start(() -> {
                     try {
@@ -120,7 +116,7 @@ public class TesteCarga {
                     }
                     clientesCompletos.incrementAndGet();
                 } catch (IOException e) {
-                    // tempo esgotado ou conexão caiu: este cliente não recebeu tudo
+                    // este cliente não recebeu tudo
                 }
                 try {
                     envio.join();
@@ -131,7 +127,7 @@ public class TesteCarga {
         for (Thread t : threads) t.join();
         long fim = System.currentTimeMillis();
 
-        // ---------- Resultado ----------
+        // Resultado
         long totalEsperado = (long) clientes * esperadasPorCliente;
         double segundos = (fim - conectados) / 1000.0;
         System.out.println("Fase 2: " + recebidas.get() + " de " + totalEsperado + " entregas em " + segundos + " s ("
@@ -152,7 +148,7 @@ public class TesteCarga {
         }
     }
 
-    // Lê mensagens até chegar uma que contenha o texto (ignora avisos como "fulano entrou no grupo")
+    // Lê mensagens até chegar uma que tenha o texto
     private static void esperar(DataInputStream in, String texto) throws IOException {
         while (!in.readUTF().contains(texto)) {
         }

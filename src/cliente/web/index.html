@@ -85,19 +85,18 @@
   </main>
 
 <script>
-// ---------- Estado da página ----------
-// Chave de cada conversa: "servidor", "#grupo" ou "@usuario"
-let sessao = null;          // id devolvido pelo ClienteWeb
+// ---------- Estado ----------
+// Cada conversa tem uma chave: "servidor", "#grupo" ou "@usuario"
+let sessao = null;
 let meuNick = '';
-let eventos = null;         // EventSource que recebe as mensagens do servidor
-let atualizador = null;     // setInterval que pede /list e /grupos
+let eventos = null;         // recebe as mensagens do servidor
+let atualizador = null;     // pede /list e /grupos a cada 5 s
 let atual = 'servidor';
 let conversaDesenhada = null;
 let online = [];
-let gruposExistentes = [];  // [{nome, membros, participo}]
+let gruposExistentes = [];
 const conversas = new Map();
-// /list e /grupos também são enviados sozinhos a cada 5 s só para atualizar a barra lateral;
-// quando o usuário digita o comando, a resposta também aparece na conversa
+// Respostas de /list e /grupos só aparecem na conversa quando o usuário digita o comando
 const digitados = { '/list': 0, '/grupos': 0 };
 
 const $ = (id) => document.getElementById(id);
@@ -105,7 +104,7 @@ const $ = (id) => document.getElementById(id);
 function el(tag, classes, texto) {
   const e = document.createElement(tag);
   if (classes) e.className = classes;
-  if (texto !== undefined) e.textContent = texto; // textContent: nunca interpreta HTML vindo de outros usuários
+  if (texto !== undefined) e.textContent = texto; // textContent para não executar HTML de outros usuários
   return e;
 }
 
@@ -204,7 +203,7 @@ function abrir(chave) {
   $('campoMensagem').focus();
 }
 
-// ---------- Interpretação das mensagens do servidor ----------
+// ---------- Mensagens que chegam do servidor ----------
 function receber(msg) {
   let m;
   if ((m = msg.match(/^\[DM de @(\S+)\]: ([\s\S]*)$/))) {
@@ -216,7 +215,7 @@ function receber(msg) {
     adicionar('#' + m[1], { sistema: true, texto: 'Membros: ' + nomes.join(', ') });
   } else if ((m = msg.match(/^\[#([^\]\s]+)\] @(\S+) (entrou no|saiu do) grupo\.$/))) {
     adicionar('#' + m[1], { sistema: true, texto: m[2] + ' ' + m[3] + ' grupo' });
-    atualizarListas(); // atualiza o número de membros
+    atualizarListas();
   } else if ((m = msg.match(/^\[#([^\]\s]+)\] @(\S+): ([\s\S]*)$/))) {
     adicionar('#' + m[1], { de: m[2], texto: m[3] });
   } else if (msg.startsWith('[Online]')) {
@@ -262,7 +261,7 @@ $('formMensagem').addEventListener('submit', (e) => {
   $('campoMensagem').value = '';
   const comando = texto.toLowerCase();
   if (comando in digitados) digitados[comando]++;
-  // Comandos (/help, /list...) vão como estão; nas conversas o prefixo #grupo ou @usuario é colocado aqui
+  // Comandos vão como estão; nas conversas coloca #grupo ou @usuario na frente
   if (texto.startsWith('/') || atual === 'servidor') enviar(texto);
   else enviar(atual + ' ' + texto);
 });
@@ -277,7 +276,7 @@ $('formGrupo').addEventListener('submit', (e) => {
 
 $('btnSair').addEventListener('click', () => enviar('/q'));
 
-// ---------- Desenho da tela ----------
+// ---------- Tela ----------
 function itemLista(rotulo, chave, opcoes = {}) {
   const li = el('li');
   const ativo = chave === atual;
@@ -297,10 +296,9 @@ function contador(chave) {
 }
 
 function renderizar() {
-  // Servidor
   $('listaServidor').replaceChildren(itemLista('Servidor', 'servidor', { extra: contador('servidor') }));
 
-  // Grupos: os que participo abrem a conversa; os outros aparecem apagados e um clique entra neles
+  // Grupos: os meus abrem a conversa, os outros aparecem apagados (clique para entrar)
   const meus = [...conversas.keys()].filter((k) => k.startsWith('#'));
   const outros = gruposExistentes.filter((g) => !g.participo && !conversas.has('#' + g.nome));
   $('listaGrupos').replaceChildren(
@@ -309,12 +307,11 @@ function renderizar() {
   );
   if (!meus.length && !outros.length) $('listaGrupos').append(el('li', 'px-4 py-1.5 text-neutral-400', 'nenhum grupo'));
 
-  // Mensagens diretas
   const diretas = [...conversas.keys()].filter((k) => k.startsWith('@'));
   $('listaDiretas').replaceChildren(...diretas.map((k) => itemLista(k, k, { extra: contador(k) })));
   if (!diretas.length) $('listaDiretas').append(el('li', 'px-4 py-1.5 text-neutral-400', 'nenhuma conversa'));
 
-  // Online: clicar abre uma conversa direta
+  // Online: clique para mandar mensagem direta
   $('listaOnline').replaceChildren(...online.map((n) => itemLista(n, null, { acao: () => abrir('@' + n) })));
   if (!online.length) $('listaOnline').append(el('li', 'px-4 py-1.5 text-neutral-400', 'só você'));
 
@@ -352,7 +349,7 @@ function renderizarConversa() {
   $('infoConversa').textContent = info;
   $('acoesConversa').replaceChildren(...acoes);
 
-  // Desce até a última mensagem se trocou de conversa ou se já estava no fim
+  // Desce até a última mensagem
   const lista = $('mensagens');
   const noFim = atual !== conversaDesenhada || lista.scrollHeight - lista.scrollTop - lista.clientHeight < 40;
   conversaDesenhada = atual;
@@ -360,7 +357,7 @@ function renderizarConversa() {
     const linha = el('div', 'grid grid-cols-[3rem_7rem_1fr] gap-2 py-0.5 ' + (msg.de === meuNick ? 'bg-neutral-100 -mx-4 px-4' : ''));
     linha.append(el('span', 'text-neutral-400 tabular-nums', msg.hora));
     if (msg.sistema) {
-      // Textos com várias linhas (ex.: /help) vêm alinhados com espaços, então usam fonte monoespaçada
+      // Textos de várias linhas (ex.: /help) usam fonte monoespaçada para ficar alinhados
       const mono = msg.texto.includes('\n') ? ' font-mono text-xs' : '';
       linha.append(el('span', 'col-span-2 text-neutral-500 whitespace-pre-wrap break-words' + mono, msg.texto));
     } else {

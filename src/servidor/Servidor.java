@@ -22,8 +22,7 @@ public class Servidor {
     public static void main(String[] args) throws IOException {
         int porta = 4444;
 
-        // Tamanho da fila de conexões que chegaram e ainda não passaram pelo accept(). O padrão do Java é 50:
-        // no TesteCarga, com 200+ clientes conectando ao mesmo tempo, a fila enchia e alguns ficavam esperando para sempre
+        // Tamanho da fila de conexões esperando o accept(). O padrão é 50 e travava no TesteCarga com muitos clientes
         int backlog = 1024;
 
         //Criando um socket de conexao

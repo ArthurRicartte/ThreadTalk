@@ -6,10 +6,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 //ClienteHandler: responsável por intermediar os clientes: é ativado após o socket de conexão "achar um cliente"
 public class ClientHandler implements Runnable {
-    // Mapa thread-safe compartilhado entre todas as Virtual Threads: Nickname -> Fila de saída do cliente
+    // Mapa thread-safe compartilhado entre todas as Virtual Threads: Nickname -> Fila de saída
     private static final ConcurrentHashMap<String, FilaSaida> clientesOnline = new ConcurrentHashMap<>();
 
-    //Nick do usuário + sua fila de saída (tudo que for enviado a ele passa por ela, ver FilaSaida)
+    //Nick do usuário + sua fila de saída (utilizada para enviar mensagens)
     private final Socket socket;
     private String nickname;
     private FilaSaida fila;
@@ -25,14 +25,12 @@ public class ClientHandler implements Runnable {
         String clientAddress = socket.getInetAddress().getHostAddress() + ":" + socket.getPort();
         System.out.println("[+] Cliente conectado: " + clientAddress);
 
-        //Criando os pacotes de entrada e saída para o servidor (são fechados junto com o socket, no finally):
+        //Criando os pacotes de entrada e saída para o servidor:
         try {
             DataInputStream in = new DataInputStream(socket.getInputStream());
             DataOutputStream out = new DataOutputStream(socket.getOutputStream());
 
-            // Handshake de identificação (registro único do nickname).
-            // Aqui ainda só esta thread conhece o 'out', então pode escrever direto nele.
-            // Depois do registro, quem escreve no socket é só a thread escritora da FilaSaida.
+            // Handshake de identificação (registro único do nickname)
             while (true) {
                 out.writeUTF("NICK_REQ: Digite seu nickname:");
                 out.flush();
@@ -46,7 +44,7 @@ public class ClientHandler implements Runnable {
                     continue;
                 }
 
-                // As boas-vindas entram na fila ANTES do registro: assim chegam antes de qualquer DM que outro usuário mande
+                // Boas-vindas entra na fila antes do registro, para chegar antes de qualquer DM
                 FilaSaida novaFila = new FilaSaida(socket, out);
                 novaFila.enviar("[Servidor] Bem-vindo, " + tentativaNick + "! Use '/help' para ver todos os comandos possiveis.");
 
@@ -54,7 +52,7 @@ public class ClientHandler implements Runnable {
                 if (clientesOnline.putIfAbsent(tentativaNick, novaFila) == null) {
                     this.nickname = tentativaNick;
                     this.fila = novaFila;
-                    fila.iniciar(); // começa a thread escritora deste cliente
+                    fila.iniciar(); // inicia a thread que escreve no socket
                     System.out.println("[*] " + clientAddress + " registrado como @" + nickname);
                     break;
                 } else {
@@ -136,14 +134,14 @@ public class ClientHandler implements Runnable {
         } catch (IOException e) {
             System.err.println("[Erro] Falha na comunicação: " + e.getMessage());
         } finally {
-            // Remove o usuário dos mapas ao sair para liberar o nickname (ninguém mais coloca mensagens na fila dele)
+            // Remove o usuário do mapa ao sair para liberar o nickname
             if (nickname != null) {
                 GerenciadorGrupos.removerUsuario(nickname);   // <- antes da linha abaixo
                 clientesOnline.remove(nickname);
                 System.out.println("[-] @" + nickname + " saiu.");
             }
             if (fila != null) {
-                fila.encerrar(); // entrega o que ainda está na fila (ex.: "Desconectado.") e fecha o socket
+                fila.encerrar(); // envia o que falta e fecha o socket
             } else {
                 try {
                     socket.close();
@@ -154,7 +152,6 @@ public class ClientHandler implements Runnable {
         }
     }
 
-    // A mensagem vai para a fila do destinatário: esta thread não espera a rede dele
     private void enviarMensagemPrivada(String destinatario, String conteudo) {
         FilaSaida destino = clientesOnline.get(destinatario);
 
@@ -163,7 +160,7 @@ public class ClientHandler implements Runnable {
             return;
         }
 
-        //Caso receba mensagem (se o destinatário caiu ou parou de ler, o remetente só recebe um aviso)
+        //Caso receba mensagem (se não der para entregar, avisa o remetente)
         if (!destino.enviar("[DM de @" + this.nickname + "]: " + conteudo)) {
             fila.enviar("[Servidor] Não foi possível entregar a mensagem para '@" + destinatario + "'.");
             return;

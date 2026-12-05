@@ -17,22 +17,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 
 /* Interface web do ThreadTalk (página em src/cliente/web/index.html).
+ * O navegador não consegue abrir um socket TCP, então esta classe faz a ponte:
+ * é um servidor HTTP local que abre um Socket com o Servidor para cada aba do navegador.
  *
- * O navegador não consegue abrir um socket TCP direto com o nosso Servidor, então esta classe faz a ponte:
- * ela é um pequeno servidor HTTP local e, para cada aba do navegador, abre um Socket com o Servidor do chat
- * (do mesmo jeito que a TelaInicial/ProtocolClient fazem).
- *
- *   navegador  --HTTP-->  ClienteWeb  --Socket TCP (writeUTF/readUTF)-->  Servidor
- *
- * Rotas:
- *   GET  /                  -> devolve a página
- *   POST /conectar          -> abre o Socket e faz o handshake do nickname
- *   GET  /eventos?id=...    -> fica aberta e repassa ao navegador cada mensagem que chega do Servidor
- *   POST /enviar?id=...     -> envia ao Servidor o texto digitado
+ *   navegador  --HTTP-->  ClienteWeb  --Socket-->  Servidor
  */
 public class ClienteWeb {
 
-    // Uma sessão = uma aba do navegador conectada ao chat
+    // Uma sessão = uma aba do navegador
     private static class Sessao {
         final Socket socket;
         final DataInputStream in;
@@ -45,13 +37,13 @@ public class ClienteWeb {
         }
     }
 
-    // Acessado por várias threads ao mesmo tempo (uma por requisição), por isso ConcurrentHashMap
+    // Várias threads acessam ao mesmo tempo, por isso ConcurrentHashMap
     private static final ConcurrentHashMap<String, Sessao> sessoes = new ConcurrentHashMap<>();
 
     public static void main(String[] args) throws IOException {
         int portaWeb = 8080;
 
-        // Só aceita conexões da própria máquina: cada usuário roda o seu ClienteWeb
+        // Só aceita conexões da própria máquina
         HttpServer http = HttpServer.create(new InetSocketAddress("localhost", portaWeb), 0);
 
         // Cada requisição HTTP é atendida por uma Virtual Thread
@@ -84,7 +76,7 @@ public class ClienteWeb {
         }
     }
 
-    // POST /conectar (ip, porta, nick) -> responde "id\nmensagem de boas-vindas" ou o erro
+    // POST /conectar -> conecta no Servidor e responde o id da sessão (ou o erro)
     private static void conectar(HttpExchange ex) throws IOException {
         Map<String, String> dados = lerFormulario(lerCorpo(ex));
         String ip = dados.getOrDefault("ip", "").trim();
@@ -108,7 +100,7 @@ public class ClienteWeb {
             DataInputStream in = new DataInputStream(socket.getInputStream());
             DataOutputStream out = new DataOutputStream(socket.getOutputStream());
 
-            // Mesmo handshake da TelaInicial: lê o pedido de nickname e envia o nome escolhido
+            // Mesmo handshake da TelaInicial
             String promptServidor = in.readUTF();
             if (promptServidor.startsWith("NICK_REQ")) {
                 out.writeUTF(nick);
@@ -132,8 +124,7 @@ public class ClienteWeb {
         }
     }
 
-    // GET /eventos?id=... -> a resposta fica aberta (Server-Sent Events): cada readUTF vira um evento para o navegador.
-    // Faz o mesmo papel do ServerListener do cliente de terminal.
+    // GET /eventos -> a resposta fica aberta e repassa ao navegador cada mensagem do Servidor (igual ao ServerListener)
     private static void eventos(HttpExchange ex) throws IOException {
         String id = lerParametro(ex, "id");
         Sessao s = sessoes.get(id);
@@ -144,13 +135,13 @@ public class ClienteWeb {
 
         ex.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
         ex.getResponseHeaders().set("Cache-Control", "no-cache");
-        ex.sendResponseHeaders(200, 0); // 0 = tamanho desconhecido: a resposta continua aberta
+        ex.sendResponseHeaders(200, 0); // 0 = a resposta fica aberta
 
         try (OutputStream corpo = ex.getResponseBody()) {
             while (true) {
-                String msg = s.in.readUTF(); // bloqueia até o Servidor mandar algo
+                String msg = s.in.readUTF();
 
-                // Formato SSE: cada linha começa com "data: " e uma linha em branco fecha o evento
+                // Formato do navegador: cada linha começa com "data: " e termina com uma linha em branco
                 StringBuilder evento = new StringBuilder();
                 for (String linha : msg.split("\n", -1)) {
                     evento.append("data: ").append(linha).append("\n");
@@ -161,14 +152,14 @@ public class ClienteWeb {
                 corpo.flush();
             }
         } catch (IOException e) {
-            // O Servidor encerrou a conexão (/q ou queda) ou a aba foi fechada
+            // Conexão encerrada
         } finally {
             sessoes.remove(id);
             s.socket.close();
         }
     }
 
-    // POST /enviar?id=... (corpo = texto) -> repassa ao Servidor
+    // POST /enviar -> manda o texto para o Servidor
     private static void enviar(HttpExchange ex) throws IOException {
         Sessao s = sessoes.get(lerParametro(ex, "id"));
         if (s == null) {
@@ -183,8 +174,7 @@ public class ClienteWeb {
         }
 
         try {
-            // A página pode mandar duas requisições ao mesmo tempo (ex: atualização da lista + mensagem digitada),
-            // atendidas por threads diferentes: o synchronized evita que as duas escritas se misturem no socket
+            // Duas requisições podem chegar ao mesmo tempo, então sincronizamos a escrita
             synchronized (s.out) {
                 s.out.writeUTF(texto);
                 s.out.flush();
@@ -197,8 +187,7 @@ public class ClienteWeb {
 
     // ---------- Auxiliares ----------
 
-    // Lê a página direto de src/ (rodando a partir da pasta do projeto): assim qualquer mudança no HTML aparece ao recarregar.
-    // Se não achar, usa a cópia que a IDE coloca junto das classes compiladas (pode estar desatualizada).
+    // Lê a página de src/ e, se não achar, da pasta das classes compiladas
     private static byte[] lerPagina() throws IOException {
         Path arquivo = Path.of("src", "cliente", "web", "index.html");
         if (Files.exists(arquivo)) return Files.readAllBytes(arquivo);

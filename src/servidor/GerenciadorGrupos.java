@@ -23,7 +23,7 @@ public final class GerenciadorGrupos {
         saidas.put(nick, fila);
     }
 
-    // Coloca a mensagem na fila de cada membro: rápido e sem I/O, então um membro lento não atrasa os outros
+    // Coloca a mensagem na fila de cada membro
     private static void enviarPara(List<String> nicks, String msg, String excluir) {
         for (String nick : nicks) {
             if (nick.equals(excluir)) continue;

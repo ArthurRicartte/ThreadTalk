@@ -7,33 +7,25 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
-/* Fila de saída de UM cliente: problema do produtor-consumidor com buffer limitado (monitor com Lock + Condition).
- *
- *  - Produtores: as threads de qualquer usuário que mandam algo para este cliente (DM, mensagem de grupo, respostas).
- *    Elas só colocam a mensagem no buffer e voltam, sem escrever na rede de outra pessoa.
- *  - Consumidor: uma Virtual Thread só deste cliente, a ÚNICA que escreve no socket
- *    (por isso as mensagens nunca se misturam no stream).
- *
- * Buffer cheio: o produtor espera (naoCheia) até abrir espaço, o que segura quem manda rápido demais no ritmo de quem
- * recebe (controle de fluxo). Mas a espera tem limite: se o buffer continua cheio depois de ESPERA_MAXIMA_MS, o cliente
- * parou de ler (programa travado, rede caiu...) e é desconectado, para não travar as threads dos outros usuários.
- *
- * Usamos ReentrantLock + Condition em vez de synchronized + wait(): no Java 21 uma Virtual Thread parada em wait()
- * dentro de synchronized fica "presa" (pinning) à thread do sistema; com Condition.await() isso não acontece.
+/* Fila de mensagens que vão para UM cliente (produtor-consumidor com buffer limitado).
+ * Produtores: quem manda mensagem para esse cliente, só coloca na fila.
+ * Consumidor: uma thread do cliente que tira da fila e escreve no socket (só ela escreve nele).
+ * Se a fila ficar cheia por muito tempo, o cliente parou de ler e é desconectado.
+ * Usamos Lock + Condition em vez de synchronized + wait() para evitar o pinning das Virtual Threads no Java 21.
  */
 public class FilaSaida {
-    private static final int CAPACIDADE = 1000;          // mensagens
-    private static final long ESPERA_MAXIMA_MS = 5000;   // quanto um produtor espera por espaço no buffer
+    private static final int CAPACIDADE = 1000;
+    private static final long ESPERA_MAXIMA_MS = 5000;
 
     private final String[] buffer = new String[CAPACIDADE];
-    private int inicio = 0;      // posição da próxima mensagem a sair
-    private int fim = 0;         // próxima posição livre
+    private int inicio = 0;
+    private int fim = 0;
     private int quantidade = 0;
     private boolean fechada = false;
 
     private final ReentrantLock lock = new ReentrantLock();
-    private final Condition naoVazia = lock.newCondition(); // a escritora espera aqui quando não há o que enviar
-    private final Condition naoCheia = lock.newCondition(); // os produtores esperam aqui quando o buffer está cheio
+    private final Condition naoVazia = lock.newCondition();
+    private final Condition naoCheia = lock.newCondition();
 
     private final Socket socket;
     private final DataOutputStream out;
@@ -49,25 +41,25 @@ public class FilaSaida {
         escritora.start();
     }
 
-    // Produtor: coloca a mensagem no buffer. Retorna false se o cliente não pode mais receber.
+    // Produtor: coloca a mensagem na fila. Retorna false se não deu para entregar
     public boolean enviar(String msg) {
         lock.lock();
         try {
             long restante = TimeUnit.MILLISECONDS.toNanos(ESPERA_MAXIMA_MS);
             while (quantidade == CAPACIDADE && !fechada && restante > 0) {
-                restante = naoCheia.awaitNanos(restante); // espera a escritora liberar espaço (com tempo-limite)
+                restante = naoCheia.awaitNanos(restante); // fila cheia: espera abrir espaço
             }
             if (fechada) return false;
             if (quantidade < CAPACIDADE) {
                 buffer[fim] = msg;
                 fim = (fim + 1) % CAPACIDADE;
                 quantidade++;
-                naoVazia.signal(); // acorda a thread escritora se ela estiver esperando
+                naoVazia.signal();
                 return true;
             }
-            // Esperou o tempo todo e o buffer continua cheio: o cliente não está lendo
+            // Continua cheia depois da espera: o cliente não está lendo
             fechada = true;
-            naoCheia.signalAll(); // outros produtores esperando também desistem
+            naoCheia.signalAll();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;
@@ -75,11 +67,11 @@ public class FilaSaida {
             lock.unlock();
         }
         System.out.println("[!] Cliente parou de ler as mensagens (fila cheia): desconectando.");
-        fecharSocket(); // o readUTF do ClientHandler falha e ele faz a limpeza normal
+        fecharSocket();
         return false;
     }
 
-    // Consumidor: espera enquanto o buffer está vazio. Retorna null quando a fila foi fechada e não sobrou nada.
+    // Consumidor: espera enquanto a fila está vazia. Retorna null quando a fila foi fechada
     private String retirar() throws InterruptedException {
         lock.lock();
         try {
@@ -91,14 +83,14 @@ public class FilaSaida {
             buffer[inicio] = null;
             inicio = (inicio + 1) % CAPACIDADE;
             quantidade--;
-            naoCheia.signal(); // abriu espaço: acorda um produtor que estava esperando
+            naoCheia.signal();
             return msg;
         } finally {
             lock.unlock();
         }
     }
 
-    // Corpo da thread escritora: tira do buffer e escreve no socket, uma mensagem por vez
+    // Thread escritora: tira da fila e escreve no socket
     private void escrever() {
         try {
             String msg;
@@ -107,12 +99,11 @@ public class FilaSaida {
                 out.flush();
             }
         } catch (IOException | InterruptedException e) {
-            fecharSocket(); // conexão caiu: derruba também a leitura do ClientHandler
+            fecharSocket();
         }
     }
 
-    // Chamado pelo ClientHandler quando o usuário sai: não aceita mais mensagens, espera a escritora entregar
-    // o que já estava no buffer (ex.: "Desconectado.") e fecha o socket.
+    // Quando o usuário sai: entrega o que sobrou na fila e fecha o socket
     public void encerrar() {
         lock.lock();
         try {
@@ -123,7 +114,7 @@ public class FilaSaida {
             lock.unlock();
         }
         try {
-            escritora.join(2000); // no máximo 2 s: se o cliente não está lendo, fechar o socket destrava a escrita
+            escritora.join(2000);
         } catch (InterruptedException ignored) {
         }
         fecharSocket();
