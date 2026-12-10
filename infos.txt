@@ -122,13 +122,15 @@ Após conectar pela janela inicial, digite os comandos abaixo no console:
   Exemplo: /criar pcd   depois   /convidar #pcd joao   e o joao responde /aceitar #pcd
 
 
-* Enviar imagem (PNG, JPEG ou WebP, até 10 MB):
+* Enviar arquivo (até 50 MB):
+  imagem (PNG, JPEG, WebP), áudio (MP3, WAV) ou vídeo (MP4)
 
-  /enviarimg #grupo caminho/da/imagem.png
-  /enviarimg @usuario caminho/da/imagem.jpg
+  /enviararq #grupo caminho/da/musica.mp3
+  /enviararq @usuario caminho/do/video.mp4
+  (o nome antigo /enviarimg também funciona)
 
   Quem recebe vê o aviso com o caminho do arquivo salvo.
-  As imagens recebidas ficam em: Downloads/ThreadTalk (na pasta do usuário)
+  Os arquivos recebidos ficam em: Downloads/ThreadTalk (na pasta do usuário)
 
 
 * Sair do chat e encerrar a conexão:
@@ -148,8 +150,9 @@ Com o servidor rodando, execute a classe:
 
    - Cada aba do navegador é um usuário diferente.
 
-   - Para mandar imagem, abra um grupo ou uma conversa e clique em "Imagem",
-     ou digite /enviarimg caminho/da/imagem.jpg (vai para a conversa aberta).
+   - Para mandar imagem, áudio ou vídeo, abra um grupo ou uma conversa e clique em "Arquivo",
+     ou digite /enviararq caminho/do/arquivo (vai para a conversa aberta).
+     Áudio e vídeo aparecem com o player do navegador na própria conversa.
      O caminho é relativo à pasta onde o ClienteWeb foi iniciado.
 
    - A página completa o que já sabe pela conversa aberta:

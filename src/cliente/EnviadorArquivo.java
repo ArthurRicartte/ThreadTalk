@@ -7,33 +7,49 @@ import java.util.Base64;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/* Envia uma imagem em partes (Fase 3). Cada parte vai como uma mensagem de texto em Base64,
- * então mensagens de texto passam no meio e o chat não trava.
+/* Envia um arquivo (imagem, áudio ou vídeo) em partes (Fases 3 e 4). Cada parte vai como uma
+ * mensagem de texto em Base64, então mensagens de texto passam no meio e o chat não trava.
  * O envio roda numa thread separada e o Semaphore deixa no máximo 2 envios ao mesmo tempo.
  */
-public class EnviadorImagem {
-    public static final int TAMANHO_MAXIMO = 10 * 1024 * 1024; // 10 MB
+public class EnviadorArquivo {
+    public static final int TAMANHO_MAXIMO = 50 * 1024 * 1024; // 50 MB
     private static final int TAMANHO_PARTE = 30 * 1024;        // cabe no limite de 64 KB do writeUTF
 
     private static final Semaphore enviosAoMesmoTempo = new Semaphore(2);
     private static final AtomicInteger proximoId = new AtomicInteger();
 
-    // Retorna o motivo se a imagem não puder ser enviada, ou null se estiver tudo certo
+    // Retorna o motivo se o arquivo não puder ser enviado, ou null se estiver tudo certo
     public static String validar(String destino, byte[] dados) {
         if (!destino.startsWith("#") && !destino.startsWith("@")) return "Destino inválido. Use #grupo ou @usuario.";
         if (dados.length == 0) return "Arquivo vazio.";
-        if (dados.length > TAMANHO_MAXIMO) return "Imagem muito grande (máximo 10 MB).";
-        if (!ehImagemAceita(dados)) return "Só é possível enviar imagens PNG, JPEG ou WebP.";
+        if (dados.length > TAMANHO_MAXIMO) return "Arquivo muito grande (máximo 50 MB).";
+        if (extensao(dados) == null) return "Só é possível enviar imagem (PNG, JPEG, WebP), áudio (MP3, WAV) ou vídeo (MP4).";
         return null;
     }
 
-    // Confere os primeiros bytes do arquivo (não confia só na extensão)
-    public static boolean ehImagemAceita(byte[] inicio) {
-        boolean png = inicio.length >= 4 && (inicio[0] & 0xFF) == 0x89 && inicio[1] == 'P' && inicio[2] == 'N' && inicio[3] == 'G';
-        boolean jpeg = inicio.length >= 3 && (inicio[0] & 0xFF) == 0xFF && (inicio[1] & 0xFF) == 0xD8 && (inicio[2] & 0xFF) == 0xFF;
-        boolean webp = inicio.length >= 12 && inicio[0] == 'R' && inicio[1] == 'I' && inicio[2] == 'F' && inicio[3] == 'F'
-                && inicio[8] == 'W' && inicio[9] == 'E' && inicio[10] == 'B' && inicio[11] == 'P';
-        return png || jpeg || webp;
+    // Descobre o formato pelos primeiros bytes do arquivo (não confia só na extensão do nome).
+    // Retorna ".png", ".jpg", ".webp", ".mp3", ".wav", ".mp4" ou null se não for aceito.
+    public static String extensao(byte[] b) {
+        if (b.length < 12) return null;
+        if ((b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') return ".png";
+        if ((b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8 && (b[2] & 0xFF) == 0xFF) return ".jpg";
+        if (b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F') {
+            if (b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P') return ".webp";
+            if (b[8] == 'W' && b[9] == 'A' && b[10] == 'V' && b[11] == 'E') return ".wav";
+        }
+        if (b[0] == 'I' && b[1] == 'D' && b[2] == '3') return ".mp3";                   // MP3 com etiqueta ID3
+        if ((b[0] & 0xFF) == 0xFF && (b[1] & 0xE0) == 0xE0) return ".mp3";             // MP3 sem etiqueta
+        if (b[4] == 'f' && b[5] == 't' && b[6] == 'y' && b[7] == 'p') return ".mp4";
+        return null;
+    }
+
+    // "imagem", "audio" ou "video", a partir da extensão
+    public static String tipo(String extensao) {
+        return switch (extensao) {
+            case ".mp3", ".wav" -> "audio";
+            case ".mp4" -> "video";
+            default -> "imagem";
+        };
     }
 
     // Começa o envio numa Virtual Thread e volta na hora
@@ -47,7 +63,7 @@ public class EnviadorImagem {
                     enviosAoMesmoTempo.release();
                 }
             } catch (InterruptedException | IOException e) {
-                System.err.println("[Erro] Falha ao enviar a imagem: " + e.getMessage());
+                System.err.println("[Erro] Falha ao enviar o arquivo: " + e.getMessage());
             }
         });
     }
@@ -57,7 +73,7 @@ public class EnviadorImagem {
         int partes = (dados.length + TAMANHO_PARTE - 1) / TAMANHO_PARTE;
         String nomeSeguro = nome.replaceAll("[^A-Za-z0-9._-]", "_"); // sem espaços (o protocolo separa por espaço)
 
-        escrever(out, "/img " + destino + " " + id + " " + partes + " " + nomeSeguro);
+        escrever(out, "/arq " + destino + " " + id + " " + partes + " " + nomeSeguro);
         for (int n = 0; n < partes; n++) {
             int inicio = n * TAMANHO_PARTE;
             int fim = Math.min(dados.length, inicio + TAMANHO_PARTE);

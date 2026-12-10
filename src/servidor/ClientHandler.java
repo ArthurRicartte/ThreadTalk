@@ -108,7 +108,7 @@ public class ClientHandler implements Runnable {
                             + "\n  /sairgrupo <grupo>   - sai de um grupo (ou /sair)"
                             + "\n  /membros <grupo>     - lista os membros de um grupo"
                             + "\n  /grupos              - lista os grupos existentes"
-                            + "\n  /enviarimg <#grupo|@usuario> <arquivo> - envia uma imagem PNG/JPEG/WebP"
+                            + "\n  /enviararq <#grupo|@usuario> <arquivo> - envia imagem (PNG/JPEG/WebP), áudio (MP3/WAV) ou vídeo (MP4), até 50 MB"
                             + "\n  /q                   - sai do chat";
 
                     fila.enviar(ajuda);
@@ -117,7 +117,7 @@ public class ClientHandler implements Runnable {
 
                 // Grupos: comandos (/criar, /entrar...) e mensagens (#grupo texto)
                 if (ComandosGrupo.tratar(fromClient, nickname, fila)) continue;
-                // Imagens: partes que chegam em Base64 (/img e /parte)
+                // Arquivos (imagem, áudio, vídeo): partes que chegam em Base64 (/arq e /parte)
                 if (ComandosArquivo.tratar(fromClient, nickname, fila)) continue;
                 // Formato de mensagem privada: @usuario texto da mensagem
                 if (fromClient.startsWith("@")) {

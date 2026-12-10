@@ -30,13 +30,14 @@ public class ProtocolClient {
                     if (!stdIn.hasNextLine()) break;
                     String fromUser = stdIn.nextLine();
 
-                    // Envio de imagem: /enviarimg <#grupo|@usuario> <caminho do arquivo>
-                    if (fromUser.startsWith("/enviarimg")) {
-                        enviarImagem(out, fromUser);
+                    // Envio de arquivo (imagem, áudio ou vídeo): /enviararq <#grupo|@usuario> <caminho do arquivo>
+                    // (o nome antigo /enviarimg também funciona)
+                    if (fromUser.startsWith("/enviararq") || fromUser.startsWith("/enviarimg")) {
+                        enviarArquivo(out, fromUser);
                         continue;
                     }
 
-                    // synchronized: o envio de imagem também escreve neste out, em outra thread
+                    // synchronized: o envio de arquivo também escreve neste out, em outra thread
                     synchronized (out) {
                         out.writeUTF(fromUser);
                         out.flush();
@@ -60,22 +61,26 @@ public class ProtocolClient {
         cliThread.start();
     }
 
-    private static void enviarImagem(DataOutputStream out, String comando) {
+    private static void enviarArquivo(DataOutputStream out, String comando) {
         String[] partes = comando.split(" ", 3);
         if (partes.length < 3) {
-            System.out.println("Use: /enviarimg <#grupo|@usuario> <caminho do arquivo>");
+            System.out.println("Use: /enviararq <#grupo|@usuario> <caminho do arquivo>");
             return;
         }
         String destino = partes[1];
         Path arquivo = Path.of(partes[2].trim());
         try {
+            if (Files.size(arquivo) > EnviadorArquivo.TAMANHO_MAXIMO) {
+                System.out.println("Arquivo muito grande (máximo 50 MB).");
+                return;
+            }
             byte[] dados = Files.readAllBytes(arquivo);
-            String erro = EnviadorImagem.validar(destino, dados);
+            String erro = EnviadorArquivo.validar(destino, dados);
             if (erro != null) {
                 System.out.println(erro);
                 return;
             }
-            EnviadorImagem.enviarEmSegundoPlano(out, destino, arquivo.getFileName().toString(), dados);
+            EnviadorArquivo.enviarEmSegundoPlano(out, destino, arquivo.getFileName().toString(), dados);
             System.out.println("Enviando " + arquivo.getFileName() + " para " + destino + "...");
         } catch (IOException e) {
             System.out.println("Não foi possível ler o arquivo: " + arquivo);
