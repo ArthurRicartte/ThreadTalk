@@ -27,7 +27,7 @@ Passo 2: Inicie o cliente executando a classe:
 
    - Porta (padrão: 4444)
 
-   - Nickname (único, sem espaços, sem '@' e diferente de '/list')
+   - Nickname (único, sem espaços e sem começar com '@', '#' ou '/')
 
 
 
@@ -98,18 +98,103 @@ Após conectar pela janela inicial, digite os comandos abaixo no console:
   Exemplo: @joao Olá, tudo certo por aí?
 
 
+* Ver todos os comandos:
+
+  /help
+
+
+* Grupos (fechados: só entra quem for convidado):
+
+  /criar nome                 cria um grupo (você vira o líder)
+  /convidar #nome usuario     convida alguém (só líder e administradores)
+  /aceitar #nome              aceita um convite
+  /recusar #nome              recusa um convite
+  /remover #nome usuario      remove um membro (só líder e administradores)
+  /admin #nome usuario        torna um membro administrador (só o líder)
+  /sairgrupo #nome            sai de um grupo (ou /sair #nome; grupo vazio é apagado)
+  /membros #nome              lista os membros e quem é líder/admin
+  /grupos                     lista os grupos existentes
+  #nome mensagem              envia mensagem para todos os membros do grupo
+
+  O convite e a resposta aparecem na conversa direta (DM) entre as duas pessoas.
+  Só o líder remove administradores. Se o líder sair, um administrador assume.
+
+  Exemplo: /criar pcd   depois   /convidar #pcd joao   e o joao responde /aceitar #pcd
+
+
+* Enviar arquivo (até 50 MB):
+  imagem (PNG, JPEG, WebP), áudio (MP3, WAV) ou vídeo (MP4)
+
+  /enviararq #grupo caminho/da/musica.mp3
+  /enviararq @usuario caminho/do/video.mp4
+  (o nome antigo /enviarimg também funciona)
+
+  Quem recebe vê o aviso com o caminho do arquivo salvo.
+  Os arquivos recebidos ficam em: Downloads/ThreadTalk (na pasta do usuário)
+
+
 * Sair do chat e encerrar a conexão:
 
   /q
 
 
-4. OBSERVAÇÕES IMPORTANTES
+4. INTERFACE WEB (OPCIONAL)
+
+--------------------------
+
+Com o servidor rodando, execute a classe:
+
+   -> cliente.ClienteWeb (método main)
+
+   e abra no navegador:  http://localhost:8080
+
+   - Cada aba do navegador é um usuário diferente.
+
+   - Para mandar imagem, áudio ou vídeo, abra um grupo ou uma conversa e clique em "Arquivo",
+     ou digite /enviararq caminho/do/arquivo (vai para a conversa aberta).
+     Áudio e vídeo aparecem com o player do navegador na própria conversa.
+     O caminho é relativo à pasta onde o ClienteWeb foi iniciado.
+
+   - A página completa o que já sabe pela conversa aberta:
+     dentro de um grupo: /convidar joao, /remover joao, /admin joao, /membros, /sair
+     na DM com o joao:   /convidar #grupo, /remover #grupo, /admin #grupo
+     na DM com quem te convidou: /aceitar ou /recusar (ou os botões)
+
+   - O Tailwind CSS vem de um CDN, então a página precisa de internet para
+     aparecer com o estilo.
+
+
+
+
+
+5. TESTE DE CARGA
+
+-----------------
+
+Com o servidor rodando, execute a classe:
+
+   -> teste.TesteCarga (método main)
+
+   Argumentos opcionais: [clientes] [mensagensPorCliente] [host] [porta]
+   (padrão: 200 20 localhost 4444). Exemplo: 1000 5
+
+   N clientes entram no mesmo grupo e mandam mensagens ao mesmo tempo. No fim
+   aparece o tempo, quantas mensagens foram entregues por segundo e se alguma
+   se perdeu ("RESULTADO: OK" ou "RESULTADO: FALHOU").
+
+
+
+
+
+6. OBSERVAÇÕES IMPORTANTES
 
 --------------------------
 
 - Os nicknames diferenciam letras maiúsculas e minúsculas (@Arthur != @arthur).
 
 - Não é possível entrar com um nickname que já esteja conectado no servidor.
+
+- O nickname não pode ter espaços nem começar com '@', '#' ou '/'.
 
 - Para testar em computadores diferentes na mesma rede Wi-Fi/cabo, troque
 

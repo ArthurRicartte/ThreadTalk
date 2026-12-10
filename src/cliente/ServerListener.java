@@ -18,9 +18,24 @@ public class ServerListener implements Runnable {
     //Função run que vai sempre receber os inputs provenientes do server
     @Override
     public void run() {
+        RecebedorArquivo recebedor = new RecebedorArquivo();
         try {
             while (!Thread.currentThread().isInterrupted()) {
                 String mensagemServidor = in.readUTF();
+
+                // Partes de arquivo não aparecem na tela: só o aviso quando o arquivo termina de chegar
+                if (RecebedorArquivo.ehArquivo(mensagemServidor)) {
+                    RecebedorArquivo.Arquivo arquivo = recebedor.receber(mensagemServidor);
+                    if (arquivo == null) continue;
+                    String oque = switch (arquivo.tipo()) {
+                        case "audio" -> "um áudio";
+                        case "video" -> "um vídeo";
+                        default -> "uma imagem";
+                    };
+                    mensagemServidor = "[" + arquivo.conversa() + "] @" + arquivo.remetente()
+                            + " enviou " + oque + ": " + arquivo.caminho();
+                }
+
                 System.out.println("\n" + mensagemServidor);
                 System.out.print("> "); // Mantém o prompt visual limpo
             }
@@ -28,6 +43,8 @@ public class ServerListener implements Runnable {
             System.out.println("\n[!] Conexão com o servidor foi encerrada.");
         } catch (IOException e) {
             System.err.println("\n[Erro] Falha ao ler dados do servidor: " + e.getMessage());
+        } finally {
+            recebedor.fechar();
         }
     }
 }

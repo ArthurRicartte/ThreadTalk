@@ -22,8 +22,11 @@ public class Servidor {
     public static void main(String[] args) throws IOException {
         int porta = 4444;
 
+        // Tamanho da fila de conexões esperando o accept(). O padrão é 50 e travava no TesteCarga com muitos clientes
+        int backlog = 1024;
+
         //Criando um socket de conexao
-        try (ServerSocket serverSocket = new ServerSocket(porta)) {
+        try (ServerSocket serverSocket = new ServerSocket(porta, backlog)) {
             printServerSocket(serverSocket);
 
             /*Loop para:
