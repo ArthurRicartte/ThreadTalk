@@ -6,6 +6,12 @@ Sistema concorrente e distribuído de troca de mensagens em tempo real desenvolv
 
 ---
 
+## 👥 Equipe
+* **Arthur Ricartte** 
+* **Marquison Sousa**
+* **João Veloso**
+* **Pedro Benício**
+
 ## 📁 Estrutura do Projeto
 
 ```text
